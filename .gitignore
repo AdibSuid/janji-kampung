@@ -1,0 +1,22 @@
+# Godot import cache and local artefacts (regenerated on open/import)
+.godot/
+
+# Installed Android build template (Project → Install Android Build Template, or extract android_source.zip from the export templates)
+android/build/
+android/build/build/
+android/build/.cxx/
+
+# Built binaries: attach to GitHub Releases, don't commit (keeps history small)
+/releases/
+/builds/
+*.idsig
+
+# OS / editor
+.DS_Store
+*.tmp.json
+
+# Never commit signing material (upload keystore lives in ~/.android-keys/)
+*.jks
+*.keystore
+*-keystore.properties
+keystore.properties
