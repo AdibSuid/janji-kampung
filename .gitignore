@@ -20,3 +20,6 @@ android/build/.cxx/
 *.keystore
 *-keystore.properties
 keystore.properties
+
+# Godot importer sidecar for store assets (only game/icon.svg needs its .import in git)
+store/**/*.import
