@@ -4,7 +4,14 @@ extends Node
 
 const RATE := 22050
 
+static var library: Dictionary = {}
 var streams: Dictionary = {}
+var night := false
+var location := ""
+var scene_timer := 1.5
+var foot_distance := 0.
+var left_step := true
+var previous := Vector3.INF
 var amb_player: AudioStreamPlayer
 var rain_player: AudioStreamPlayer
 var motor_player: AudioStreamPlayer
@@ -25,7 +32,11 @@ var rng_seed := 77
 
 func _ready() -> void:
 	rand.seed = rng_seed
-	_build_streams()
+	if library.is_empty():
+		_build_streams()
+		library = streams
+	else:
+		streams = library
 	amb_player = _make_player("Ambience", true)
 	rain_player = _make_player("Ambience", true)
 	motor_player = _make_player("SFX", true)
@@ -63,6 +74,7 @@ func play(name: String, volume_db: float = 0.0, pitch: float = 1.0, pitch_rand: 
 		return
 	var p: AudioStreamPlayer = pool[pool_idx]
 	pool_idx = (pool_idx + 1) % pool.size()
+	p.bus = "Ambience" if name in ["bird","drip","crickets","cups","cluck","water"] else "SFX"
 	p.stream = streams[name]
 	p.volume_db = volume_db
 	p.pitch_scale = pitch + (rand.randf_range(-pitch_rand, pitch_rand) if pitch_rand > 0.0 else 0.0)
@@ -74,6 +86,7 @@ func set_weather(rain: bool, heavy: bool) -> void:
 
 func set_moving(mode: String, speed: float) -> void:
 	if mode == "kapcai":
+		motor_player.pitch_scale = clampf(.84+absf(speed)*.057,.84,1.69)
 		_motor_target_db = clampf(-16.0 + speed * 0.6, -16.0, -6.0)
 	else:
 		_motor_target_db = -80.0
@@ -83,21 +96,55 @@ func set_place(water_kind_name: String, raining: bool) -> void:
 	# ambience gets a little quieter while raining so the rain can breathe
 	_amb_target_db = -13.0 if raining else (-9.0 if water_kind_name != "" else -12.0)
 
+func set_context(place: String, after_dusk: bool) -> void:
+	if location != place:
+		location = place
+		scene_timer = .75
+	night = after_dusk
+
+func walk(pos: Vector3, moving: bool, wet: bool) -> void:
+	var step := previous.distance_to(pos)
+	previous = pos
+	if not moving or step>.86:
+		foot_distance=0.
+		return
+	foot_distance += step
+	if foot_distance<.78: return
+	foot_distance = fmod(foot_distance,.78)
+	left_step = not left_step
+	play("squelch" if wet else "foot",-15.,.96 if left_step else 1.07,.07)
+
+func _exit_tree() -> void:
+	for node in get_children():
+		if node is AudioStreamPlayer:
+			node.stop()
+			node.stream = null
+
 func _process(delta: float) -> void:
 	# smooth loop volumes
 	_fade(amb_player, _amb_target_db, delta, 2.5)
 	_fade(rain_player, _rain_target_db, delta, 3.0)
 	_fade(motor_player, _motor_target_db, delta, 6.0)
-	# random drips and bird calls
-	drip_timer -= delta
-	if drip_timer <= 0.0:
-		drip_timer = rand.randf_range(0.5, 2.2) if rain_on else rand.randf_range(1.8, 5.5)
-		play("drip", rand.randf_range(-20.0, -12.0), rand.randf_range(0.85, 1.25))
+	scene_timer -= delta
+	if scene_timer <= 0.:
+		scene_timer = rand.randf_range(3.1,6.5)
+		match location:
+			"warung","market":
+				play("cups",-17.,1.,.18)
+			"home":
+				if not night: play("cluck",-17.,1.,.12)
+			"river":
+				play("water",-12.,.88,.22)
+	if rain_on or water_kind!="":
+		drip_timer -= delta
+		if drip_timer <= 0.:
+			drip_timer = rand.randf_range(.57,2.3) if rain_on else rand.randf_range(2.7,5.5)
+			play("drip",rand.randf_range(-23.,-17.),1.,.23)
 	if not rain_on:
 		bird_timer -= delta
-		if bird_timer <= 0.0:
-			bird_timer = rand.randf_range(3.0, 8.0)
-			play("bird", rand.randf_range(-22.0, -14.0), rand.randf_range(0.85, 1.3))
+		if bird_timer <= 0.:
+			bird_timer = rand.randf_range(2.1,4.7) if night else rand.randf_range(4.,10.)
+			play("crickets" if night else "bird",rand.randf_range(-25.,-17.),1.,.18)
 
 func _fade(p: AudioStreamPlayer, target: float, delta: float, speed: float) -> void:
 	if absf(p.volume_db - target) < 0.3:
@@ -197,13 +244,15 @@ func _build_streams() -> void:
 		prev = prev + 0.08 * (w - prev)
 		prev2 = prev2 + 0.35 * (prev - prev2)
 		var mod := 0.6 + 0.4 * sin(TAU * tt / 4.0 * 3.0) * sin(TAU * tt / 4.0)
-		var insects := 0.03 * sin(TAU * 4300.0 * tt) * (0.5 + 0.5 * sin(TAU * tt / 4.0 * 2.0))
 		var fade := minf(float(i) / (RATE * 0.05), 1.0) * minf(float(b.size() - i) / (RATE * 0.05), 1.0)
-		b[i] = ((prev - prev2) * 0.55 * mod + insects) * fade
+		b[i] = (prev*.31 + (prev - prev2) * 0.45 * mod) * fade
+	streams["ambience"] = _wav(b,true)
+	b = _buf(3.08)
+	_noise_burst(b,0.,3.06,.5,.99,.27)
 	_tone(b, 0.35, 0.16, 900.0, 1500.0, 0.07, 14.0)
 	_tone(b, 1.5, 0.14, 1000.0, 1700.0, 0.06, 14.0)
 	_tone(b, 2.7, 0.2, 820.0, 1400.0, 0.07, 13.0)
-	streams["ambience"] = _wav(b, true)
+	streams["water"] = _wav(b)
 
 	# ---- rain loop (3 s)
 	b = _buf(3.0)
@@ -282,3 +331,35 @@ func _build_streams() -> void:
 	_tone(b, 0.4, 0.5, 587.0, 587.0, 0.28, 3.0, 2)
 	_tone(b, 0.62, 0.7, 523.0, 523.0, 0.26, 2.6, 2)
 	streams["kenduri"] = _wav(b)
+
+	# Rice straw, damp earth and soles on the lane.
+	for wet in [false,true]:
+		b = _buf(.24)
+		_noise_burst(b,0.,.16,.85,31.,.12)
+		_noise_burst(b,.055,.163,.48,28.,.28 if wet else .61)
+		_tone(b,.015,.118,117.,62.,.38,33.)
+		if wet:
+			for j in 9:
+				_tone(b,rand.randf_range(.03,.12),.06,rand.randf_range(306.,842.),1030.,.07,56.)
+		streams["squelch" if wet else "foot"] = _wav(b)
+
+	b = _buf(.94)
+	for j in 3:
+		var start := [.0,.214,.616][j] as float
+		for hz in [1281.,2360.,4192.]:
+			_tone(b,start,.298,hz,hz*.997,.166,18.,0,.001)
+		_noise_burst(b,start,.095,.3,40.)
+	streams["cups"] = _wav(b)
+
+	b = _buf(.71)
+	for i in 3:
+		var onset := .155*i+.063*i*i
+		_tone(b,onset,.097,490.+i*62,266.,.38,18.,2)
+		_tone(b,onset,.082,1040.,637.,.17,24.,2)
+		_noise_burst(b,onset,.1,.33,27.,.29)
+	streams["cluck"] = _wav(b)
+	b = _buf(1.39)
+	for i in 4:
+		for j in 4:
+			_tone(b,.33*i+.032*j,.026,3718.,4056.,.158,47.,0,.004)
+	streams["crickets"] = _wav(b)

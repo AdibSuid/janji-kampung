@@ -25,7 +25,27 @@ Everything except the Console upload is prepared in this repository.
 
 > **Permanent decision:** the package name `com.bagogoat.janjikampung` is baked into the AAB. Once the first AAB is uploaded it can never change. If you prefer another ID (for example `my.kampung.janjikampung` or `com.bagogoat.janjikampung.game`), say so **before the first upload**; it is a one-line change in `export_presets.cfg` plus a rebuild. (The older debug APK that used `my.kampung.janjikampung` was replaced and is only a debug artifact.)
 
-## Release facts — v1.0.1 (code 2), built 2026-12-25 (current)
+## Release facts — v1.1.0 (code 3), built 2026-12-26 (current)
+
+Production release carrying the full Phase 8 upgrade (new environments, cast, animation, fishing, neighbours, transport/field work, audio, mobile UI). Built from the upgraded working tree after all 944 regression checks passed. Signed with the same upload key as 1.0.0/1.0.1 — no new key.
+
+| Field | Value |
+| --- | --- |
+| Package / version | `com.bagogoat.janjikampung` · **1.1.0 (code 3)** |
+| AAB | `releases/janjikampung-v1.1.0-code3.aab` · 28 367 363 bytes · SHA-256 `c351d2f9d33d258a5ccace621d0ce3f0a7627d45271035ed7ed1d430efdd7533` — **upload this** |
+| Release APK (sideload) | `releases/janjikampung-v1.1.0-code3.apk` · 79 711 237 bytes · SHA-256 `d0b2e8cb06ddae023308aab11d9544c9188b881a91733bc4cdd1bf78c9e58184` |
+| AAB manifest | package `com.bagogoat.janjikampung` · versionCode 3 · versionName 1.1.0 · minSdk 29 · targetSdk 36 · arm64-v8a |
+| APK manifest | versionCode 3 · versionName 1.1.0 · minSdk 29 · targetSdk 36 · compileSdk 36 · arm64-v8a · label "Janji Kampung" · not debuggable · no permissions |
+| Signatures | AAB VERIFIED (jarsigner); APK VERIFIED (apksigner, v2 scheme). Both owner `CN=Janji Kampung, O=Bag O Goat, C=MY`, SHA-256 `D3:C6:DD:CD:00:B1:76:2A:D0:22:71:63:D1:11:C3:5A:05:D0:F2:B7:E8:F9:18:C1:72:1B:39:B2:51:49:EE:40` |
+| bundletool | 1.18.3 `validate` OK (base module); `build-apks --mode=universal` produced a signed, VERIFIED universal.apk (versionCode 3 / 1.1.0) |
+| Device smoke test | Installed on Android 15 arm64 emulator: launched, rendered title (Vulkan→OpenGL fallback, emulator has no Vulkan ICD), New Game entered live gameplay, no crash / SIGSEGV / SCRIPT ERROR. Captures docs/upgrade/phone3/release_v110_*.png. Test package uninstalled afterwards. |
+| Build command | `tools/export_play.sh 1.1.0 3` — NOTE: its Python version-patcher did not update the preset (version lines live in the `[preset.N.options]` block); the build was produced by setting `version/code=3` / `version/name="1.1.0"` in export_presets.cfg, running `godot --export-release` for both presets, then restoring the committed numbers. Fix the patcher before relying on the one-command path. |
+
+Version code 3 was the next unused code after 1 and 2; if Play Console already shows a code 3, use the next free code and rename the files to match.
+
+> The preset bump for the build is transient; export_presets.cfg is committed at code 2 / 1.0.1. Keystore fields in the preset remain blank; signing came from `GODOT_ANDROID_KEYSTORE_RELEASE_*` env vars populated from `~/.android-keys/janjikampung-keystore.properties`.
+
+## Release facts — v1.0.1 (code 2), built 2026-12-25 (superseded)
 
 | Field | Value |
 | --- | --- |

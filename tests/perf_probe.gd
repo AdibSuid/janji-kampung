@@ -43,7 +43,7 @@ func measure(label: String, seconds: float = 3.0) -> void:
 func _run() -> void:
 	Engine.max_fps = 0
 	var test_save := ProjectSettings.globalize_path("user://test_perf_save.json")
-	for suffix in ["", ".bak.json", ".tmp.json"]:
+	for suffix in [".json", ".bak.json", ".tmp.json"]:
 		if FileAccess.file_exists(test_save.replace(".json", suffix)):
 			DirAccess.remove_absolute(test_save.replace(".json", suffix))
 	var scene: Node = load("res://game/main.tscn").instantiate()
@@ -53,6 +53,8 @@ func _run() -> void:
 	main = scene
 	await frames(5)
 	main.start_new_game(4242)
+	main.gs.settings.battery_saver = "--saver" in OS.get_cmdline_user_args()
+	main._apply_settings_live()
 	await frames(3)
 	main.intro_timers = []
 	# 1. Day 1 overcast morning at home (first trip start)
@@ -102,4 +104,5 @@ func _run() -> void:
 	await frames(4)
 	await measure("d21_pasar_kenduri_eve")
 	print("[perf] renderer=", RenderingServer.get_current_rendering_method(), " adapter=", RenderingServer.get_video_adapter_name(), " window=", DisplayServer.window_get_size())
+	await preload("res://tests/mixer.gd").drain(main)
 	quit(0)

@@ -24,3 +24,9 @@ keystore.properties
 # Godot importer sidecars for docs/store (those folders carry a .gdignore; only game/ and icon.svg are imported)
 docs/**/*.import
 store/**/*.import
+
+art/__pycache__/
+# Upgrade render captures and logs are large (hundreds of MB); keep them local.
+# Only the baseline (docs/upgrade/before) is tracked for before/after comparison.
+docs/upgrade/*
+!docs/upgrade/before/

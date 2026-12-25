@@ -16,6 +16,7 @@ var mode: String = ""       # "title" | "pause" | "settings" | "guide" | "wake" 
 var settings_target: Dictionary = {}
 var settings_in_game: bool = false
 var settings_back_to_pause: bool = false
+var pause_at_home := false
 var wake_summary: Dictionary = {}
 var confirm_title: String = ""
 var confirm_text: String = ""
@@ -82,41 +83,24 @@ func show_title(peek: Dictionary, p_text_scale: float = 1.0) -> void:
 	_title_art = TitleArt.new()
 	UK.full_rect(_title_art)
 	root.add_child(_title_art)
-	var margin := MarginContainer.new()
-	UK.full_rect(margin)
-	margin.add_theme_constant_override("margin_left", int(64 + safe.x))
-	margin.add_theme_constant_override("margin_right", int(46 + safe.z))
-	margin.add_theme_constant_override("margin_top", int(26 + safe.y))
-	margin.add_theme_constant_override("margin_bottom", int(26 + safe.w))
-	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(margin)
-	var hb := HBoxContainer.new()
-	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_child(hb)
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 4)
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.alignment = BoxContainer.ALIGNMENT_CENTER
-	hb.add_child(left)
-	var kicker := UK.label_outline("SIMULASI KEHIDUPAN KAMPUNG · KEDAH", _ts(20), UK.CURRY_L, 8)
-	left.add_child(kicker)
-	var title := UK.label_outline("JANJI", _ts(104), UK.CREAM, 18, Color(0.1, 0.16, 0.15, 0.95))
-	left.add_child(title)
-	var title2 := UK.label_outline("KAMPUNG", _ts(104), UK.CURRY_L, 18, Color(0.1, 0.16, 0.15, 0.95))
-	left.add_child(title2)
-	var tag := UK.label_outline("Satu pagi selepas hujan. Satu janji yang Mat sendiri pilih untuk pegang.", _ts(24), UK.CREAM, 8)
-	left.add_child(tag)
-	left.add_child(UK.spacer(0, 18))
-	var right := VBoxContainer.new()
-	right.add_theme_constant_override("separation", 12)
-	right.alignment = BoxContainer.ALIGNMENT_CENTER
-	right.custom_minimum_size = Vector2(360, 0)
-	hb.add_child(right)
-	var card := UK.panel(UK.CREAM, 24, 0, Color(0, 0, 0, 0), 22, true)
-	right.add_child(card)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12)
-	card.add_child(vb)
+	vb.position = Vector2(safe.x+80,safe.y+50)
+	vb.custom_minimum_size = Vector2(386,0)
+	vb.add_theme_constant_override("separation",9)
+	root.add_child(vb)
+	var location := UK.label("PENDANG   /   KEDAH",17,UK.CURRY_L)
+	location.add_theme_font_override("font",UK.weight(.48,3))
+	vb.add_child(location)
+	var wordmark := UK.label("Janji\nKampung",79,UK.CREAM)
+	wordmark.add_theme_constant_override("line_spacing",-29)
+	wordmark.add_theme_font_override("font",UK.weight(.86,-3))
+	vb.add_child(wordmark)
+	vb.add_child(UK.spacer(0,16))
+	var band := UK.hsep(UK.CURRY_L,3)
+	band.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	band.custom_minimum_size.x = 74
+	vb.add_child(band)
+	vb.add_child(UK.spacer(0,15))
 	var b_new := UK.button("Main Baru", _ts(26), "primary", 62)
 	b_new.pressed.connect(func(): title_action.emit("new"))
 	vb.add_child(b_new)
@@ -127,9 +111,10 @@ func show_title(peek: Dictionary, p_text_scale: float = 1.0) -> void:
 	elif bool(peek.get("exists", false)):
 		cont_text = "Sambung (simpanan rosak)"
 	var b_cont := UK.button(cont_text, _ts(24), "accent", 62)
-	b_cont.disabled = not has_valid
+	b_cont.visible = has_valid
 	b_cont.pressed.connect(func(): title_action.emit("continue"))
 	vb.add_child(b_cont)
+	if has_valid: vb.move_child(b_cont,b_new.get_index())
 	var b_set := UK.button("Tetapan", _ts(24), "secondary", 54)
 	b_set.pressed.connect(func(): title_action.emit("settings"))
 	vb.add_child(b_set)
@@ -139,9 +124,6 @@ func show_title(peek: Dictionary, p_text_scale: float = 1.0) -> void:
 	var b_quit := UK.button("Keluar", _ts(24), "secondary", 54)
 	b_quit.pressed.connect(func(): title_action.emit("quit"))
 	vb.add_child(b_quit)
-	var credit := UK.label_outline("Aset 3D & audio asli dijana dalam enjin · Luar talian", _ts(16), Color(0.95, 0.93, 0.86, 0.9), 6)
-	right.add_child(credit)
-
 func refresh_title_continue() -> void:
 	if mode == "title":
 		show_title(title_peek, text_scale)
@@ -149,52 +131,41 @@ func refresh_title_continue() -> void:
 # ---------------------------------------------------------------- pause
 func show_pause(at_home: bool) -> void:
 	mode = "pause"
-	var vb := _card(560.0)
+	pause_at_home = at_home
+	var vb := _card(1010.0)
+	vb.add_theme_constant_override("separation",9)
 	var t := UK.label("Jeda", _ts(36), UK.TEAL_D)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(t)
-	var sub := UK.label("Jam permainan berhenti semasa menu ini dibuka.", _ts(18), UK.INK_SOFT)
+	var sub := UK.label("Jam permainan dijeda.", _ts(18), UK.INK_SOFT)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(sub)
 	vb.add_child(UK.hsep())
-	var b := UK.button("Sambung", _ts(24), "primary", 56)
-	b.pressed.connect(func(): pause_action.emit("resume"))
-	vb.add_child(b)
-	b = UK.button("Simpan", _ts(24), "accent", 56)
-	b.pressed.connect(func(): pause_action.emit("save"))
-	vb.add_child(b)
-	b = UK.button("Tetapan", _ts(23), "secondary", 50)
-	b.pressed.connect(func(): pause_action.emit("settings"))
-	vb.add_child(b)
-	b = UK.button("Cara Bermain", _ts(23), "secondary", 50)
-	b.pressed.connect(func(): pause_action.emit("guide"))
-	vb.add_child(b)
-	vb.add_child(UK.hsep())
-	var help_label := UK.label("Bantu saya", _ts(20), UK.TEAL_D)
-	vb.add_child(help_label)
-	b = UK.button("Kembali ke jalan (+10 min)", _ts(22), "secondary", 50)
-	b.pressed.connect(func(): pause_action.emit("recover"))
-	vb.add_child(b)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	vb.add_child(row)
-	b = UK.button("Panggil basikal", _ts(20), "secondary", 50)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.disabled = not at_home
-	b.pressed.connect(func(): pause_action.emit("call_bike"))
-	row.add_child(b)
-	b = UK.button("Panggil kapcai", _ts(20), "secondary", 50)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.disabled = not at_home
-	b.pressed.connect(func(): pause_action.emit("call_kapcai"))
-	row.add_child(b)
-	var call_note := UK.label("Panggil kenderaan hanya tersedia di rumah (+30 min)." if not at_home else "Kenderaan akan dibawa pulang ke tempat letak rumah (+30 min).", _ts(16), UK.INK_SOFT)
-	call_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vb.add_child(call_note)
-	vb.add_child(UK.hsep())
-	b = UK.button("Keluar ke Menu Utama", _ts(22), "danger", 50)
-	b.pressed.connect(func(): pause_action.emit("quit_to_title"))
-	vb.add_child(b)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation",26)
+	vb.add_child(columns)
+	var actions := VBoxContainer.new()
+	var help := VBoxContainer.new()
+	for column: VBoxContainer in [actions,help]:
+		column.add_theme_constant_override("separation",12)
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		columns.add_child(column)
+	for item: Array in [["Sambung","primary","resume"],["Simpan","accent","save"],["Tetapan","secondary","settings"],["Cara Bermain","secondary","guide"],["Keluar ke Menu Utama","danger","quit_to_title"]]:
+		var button := UK.button(item[0],_ts(22),item[1],54)
+		button.pressed.connect(pause_action.emit.bind(item[2]))
+		actions.add_child(button)
+	help.add_child(UK.label("Bantu saya", _ts(23), UK.TEAL_D))
+	var road := UK.button("Kembali ke jalan (+10 min)", _ts(21), "secondary", 54)
+	road.pressed.connect(pause_action.emit.bind("recover"))
+	help.add_child(road)
+	for kind: String in ["bike","kapcai"]:
+		var recall := UK.button("Panggil basikal" if kind=="bike" else "Panggil kapcai",_ts(21),"secondary",54)
+		recall.disabled = not at_home
+		recall.pressed.connect(pause_action.emit.bind("call_"+kind))
+		help.add_child(recall)
+	var note := UK.label("Boleh panggil kenderaan dari rumah sahaja." if not at_home else "Kenderaan akan tiba di rumah dalam 30 minit.", _ts(17), UK.INK_SOFT)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.add_child(note)
 
 # ---------------------------------------------------------------- settings
 func show_settings(settings: Dictionary, in_game: bool = false, back_to_pause: bool = false) -> void:
@@ -238,12 +209,14 @@ func show_settings(settings: Dictionary, in_game: bool = false, back_to_pause: b
 	list.add_child(UK.label("Paparan & bimbingan", _ts(21), UK.TEAL_D))
 	_toggle(list, "Petunjuk tutorial", "tutorial_hints")
 	_toggle(list, "Penunjuk arah", "direction_marker")
+	_toggle(list, "Jimat bateri · 30 FPS (tutup untuk 60)", "battery_saver")
 	_toggle(list, "Bayang-bayang", "shadows")
 	_toggle(list, "Kesan hujan & percikan", "effects")
 
 func _settings_back() -> void:
+	text_scale = float(settings_target.get("text_size",1.))
 	if settings_back_to_pause:
-		show_pause(false)
+		show_pause(pause_at_home)
 	else:
 		show_title(title_peek, text_scale)
 
@@ -335,7 +308,7 @@ func show_guide() -> void:
 		if _guide_back == "settings":
 			show_title(title_peek, text_scale)
 		elif _guide_back == "pause":
-			show_pause(false)
+			show_pause(pause_at_home)
 		_guide_back = "")
 	vb.add_child(b)
 
@@ -432,70 +405,11 @@ func show_confirm(p_title: String, p_text: String, yes_text: String = "Ya", no_t
 
 # ---------------------------------------------------------------- title art
 class TitleArt extends Control:
-	const UK2 = preload("res://game/ui/ui_kit.gd")
-	var t: float = 0.0
-
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		set_process(true)
-
-	func _process(delta: float) -> void:
-		t += delta
-		queue_redraw()
-
 	func _draw() -> void:
-		var w := size.x
-		var h := size.y
-		# overcast morning sky gradient (banded low-poly style)
-		var bands := 14
-		for i in bands:
-			var f := float(i) / float(bands - 1)
-			var c := Color(0.45, 0.62, 0.68).lerp(Color(0.93, 0.84, 0.68), pow(f, 1.4))
-			draw_rect(Rect2(0, (h * 0.72) * float(i) / bands, w, h * 0.72 / bands + 1), c, true)
-		# sun glow
-		var sun_pos := Vector2(w * 0.76, h * 0.30)
-		for r in [150.0, 112.0, 80.0]:
-			draw_circle(sun_pos, r, Color(0.98, 0.84, 0.5, 0.07))
-		draw_circle(sun_pos, 46.0, Color(0.98, 0.88, 0.62, 0.92))
-		# distant hills
-		var hill := PackedVector2Array([Vector2(0, h * 0.72), Vector2(w * 0.16, h * 0.6), Vector2(w * 0.32, h * 0.68), Vector2(w * 0.5, h * 0.56), Vector2(w * 0.7, h * 0.67), Vector2(w * 0.86, h * 0.6), Vector2(w, h * 0.68), Vector2(w, h), Vector2(0, h)])
-		draw_colored_polygon(hill, Color(0.36, 0.52, 0.46))
-		# bendang bands (golden paddy)
+		var top := Color("102925")
+		var edge := Color(top,0.)
+		var end := maxf(780.,size.x*.64)
+		draw_polygon(PackedVector2Array([Vector2.ZERO,Vector2(end,0),Vector2(end,size.y),Vector2(0,size.y)]),PackedColorArray([top,edge,edge,top]))
 		for i in 6:
-			var y0 := h * (0.72 + i * 0.05)
-			var col := Color(0.82, 0.68, 0.26).lerp(Color(0.42, 0.56, 0.28), float(i) / 6.0)
-			draw_colored_polygon(PackedVector2Array([Vector2(0, y0), Vector2(w, y0 - 30 + i * 6), Vector2(w, y0 + h * 0.06 + 8), Vector2(0, y0 + h * 0.06)]), col)
-		# kampung house silhouette on the right
-		var hx := w * 0.66
-		var hy := h * 0.7
-		draw_rect(Rect2(hx, hy, 190, 86), Color(0.24, 0.2, 0.16), true)
-		draw_rect(Rect2(hx + 8, hy + 8, 174, 78), Color(0.86, 0.79, 0.64), true)
-		# roof (curry)
-		draw_colored_polygon(PackedVector2Array([Vector2(hx - 30, hy + 6), Vector2(hx + 95, hy - 70), Vector2(hx + 220, hy + 6), Vector2(hx + 196, hy + 14), Vector2(hx + 95, hy - 46), Vector2(hx - 6, hy + 14)]), Color(0.878, 0.647, 0.149))
-		draw_colored_polygon(PackedVector2Array([Vector2(hx - 22, hy + 2), Vector2(hx + 95, hy - 64), Vector2(hx + 212, hy + 2)]), Color(0.86, 0.5, 0.2))
-		# windows / door
-		draw_rect(Rect2(hx + 36, hy + 34, 34, 30), Color(0.24, 0.43, 0.42), true)
-		draw_rect(Rect2(hx + 120, hy + 34, 34, 30), Color(0.24, 0.43, 0.42), true)
-		draw_rect(Rect2(hx + 80, hy + 30, 30, 56), Color(0.2, 0.3, 0.3), true)
-		# utility poles with sagging wires
-		for i in 5:
-			var px := w * 0.08 + i * w * 0.13
-			var top := h * 0.44 + (i % 2) * 10.0
-			draw_line(Vector2(px, h * 0.72), Vector2(px, top), Color(0.2, 0.17, 0.15, 0.9), 5.0)
-			draw_line(Vector2(px - 22, top + 8), Vector2(px + 22, top + 8), Color(0.2, 0.17, 0.15, 0.9), 4.0)
-			if i < 4:
-				var nxp := w * 0.08 + (i + 1) * w * 0.13
-				var top2 := h * 0.44 + ((i + 1) % 2) * 10.0
-				for off in [-16.0, 0.0, 16.0]:
-					var a := Vector2(px + off, top + 8)
-					var b := Vector2(nxp + off, top2 + 8)
-					var mid := (a + b) * 0.5 + Vector2(0, 26)
-					draw_polyline(PackedVector2Array([a, mid, b]), Color(0.16, 0.15, 0.14, 0.8), 2.0, true)
-		# rain drips from a roof line (animated)
-		for i in 7:
-			var dx := w * 0.06 + i * 30.0
-			var phase := fmod(t * 1.4 + i * 0.37, 1.0)
-			var dy := h * 0.47 + phase * 90.0
-			draw_line(Vector2(dx, dy), Vector2(dx, dy + 12), Color(0.86, 0.93, 0.95, 0.55 * (1.0 - phase)), 2.5)
-		# foreground vignette bottom
-		draw_rect(Rect2(0, h * 0.86, w, h * 0.14), Color(0.08, 0.12, 0.11, 0.45), true)
+			var p := Vector2(48,81+i*19)
+			draw_colored_polygon(PackedVector2Array([p+Vector2.UP*7,p+Vector2.RIGHT*5,p+Vector2.DOWN*7,p+Vector2.LEFT*5]),UK.CURRY_L)

@@ -1,0 +1,96 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Metal 4.0 - Forward Mobile - Using Device #0: Apple - Apple M5 Pro (Apple9)
+
+[tour] shot 01_title
+[tour] shot 02_start
+[tour] started day=1 min=420 pos=(-123.6, 0.0, -0.6)
+[tour] shot 03_walk
+[tour] walked to (-118.9584, 0.0, -0.6) min=421
+[tour] shot 04_kedai_outside
+[tour] actions at kedai: ["listen"]
+[tour] shot 05_kedai_listened
+[tour] note: [{ "id": "N_001", "template_id": "R_FISH_MEAL_D1", "source_npc": "NPC_ZALEHA", "speakers": ["NPC_DIN", "NPC_ZALEHA"], "title": "Ikan untuk makan esok", "note": "Mak Cik Zaleha belum ada ikan untuk makan tengah hari esok. Pak Din cadangkan tengok rezeki di parit.", "state": "overheard", "created_day": 1, "created_stamp": 422, "confirmed_stamp": -1, "expires_day": 4 }]
+[tour] shot 06_zaleha_need
+[tour] shot 07_zaleha_choices
+[tour] shot 08_zaleha_confirm_deadline
+[tour] shot 09_zaleha_accepted
+[tour] promise: [{ "instance_id": "P_FISH_MEAL_D1_001", "template_id": "P_FISH_MEAL_D1", "source_npc": "NPC_ZALEHA", "state": "accepted", "created_day": 1, "created_stamp": 422, "deadline_stamp": 2100, "deadline_day": 2, "deadline_minute": 660, "reschedule_used": false, "required_item": "ITEM_FISH_ANY", "required_qty": 1, "required_action": "deliver_fish", "reward_applied": false, "trust_applied": false, "repair_applied": false, "missed_loss": 0, "memory_event_id": "", "kept_stamp": -1, "missed_stamp": -1, "repaired_stamp": -1 }] trust=0 bag=[]
+[tour] shot 10_ledger_janji
+[tour] shot 11_ledger_catatan
+[tour] shot 12_bag
+[tour] shot 13_map
+[tour] shot 14_titi_lan
+[tour] actions at titi: []
+[tour] shot 15_lan_greeting
+[tour] shot 16_lan_choices
+[tour] shot 17_lan_lepak_scene
+[tour] shot 18_lan_lepak_last
+[tour] after lepak: min=443 mem=["M_LAN_LEPAK"]
+[tour] shot 19_parit_spot
+[tour] actions at parit: ["fish:SPOT_PARIT"]
+[tour] shot 20_fishing_aim
+[tour] shot 21_fishing_drag
+[tour] shot 22_fishing_wait
+[tour] shot 23_fishing_tension
+[tour] shot 24_fishing_tension_mid
+[tour] shot 25_fishing_result
+[tour] shot 26_after_catch
+[tour] fish payload={ "kind": "landed", "fish": "ITEM_PUYU" } bag=["ITEM_PUYU"] min=474
+[tour] shot 27_zaleha_deliver_choices
+[tour] shot 28_zaleha_handover_confirm
+[tour] shot 29_zaleha_thanks
+[tour] delivered: state=kept trust=1 bag=[]
+[tour] shot 30_home_evening
+[tour] actions at home: ["sleep"]
+[tour] shot 31_sleep_confirm
+[tour] shot 32_wake_summary
+[tour] woke? screen modal=wake day=2 min=420
+[tour] shot 33_day2_morning
+[tour] shot 34_day2_zaleha_thanks
+[tour] shot 70_rubber_spot
+[tour] actions at rubber: ["rubber:TREE_R1"]
+[tour] shot 71_rubber_overlay
+[tour] shot 72_rubber_stroke_progress
+[tour] shot 73_sawit_spot
+[tour] shot 74_sawit_overlay
+[tour] shot 75_sawit_mid
+[tour] shot 76_sawit_after
+[tour] actions at fruit: ["fruit:TREE_F1"]
+[tour] shot 77_fruit_overlay
+[tour] shot 78_takraw_court
+[tour] shot 79_takraw_choices
+[tour] shot 80_takraw_overlay
+[tour] shot 81_takraw_after
+[tour] shot 82_suri_bendang
+[tour] shot 83_suri_choices
+[tour] shot 84_harvest_start
+[tour] shot 85_harvest_collect
+[tour] shot 86_harvest_carry
+[tour] shot 87_harvest_stack
+[tour] shot 40_pause
+[tour] shot 41_settings
+[tour] shot 42_guide
+[tour] shot 43_shop_buy
+[tour] shot 44_shop_sell
+[tour] shot 45_workshop
+[tour] shot 50_kedai_wide
+[tour] shot 51_rain_titi
+[tour] shot 52_bendang
+[tour] shot 53_dusk_kedai
+[tour] shot 54_night_warung
+[tour] shot 55_kenduri_day21
+[tour] shot 55b_kenduri_inside
+[tour] shot 56_pasar_malam
+[tour] shot 57_rubber_grove
+[tour] shot 58_sawit_grove
+[tour] shot 59_surau
+[tour] shot 60_bengkel
+[tour] shot 61_takraw
+[tour] shot 61b_anak_sungai_bridge
+[tour] shot 51b_heavy_rain_titi_day11
+[tour] shot 62_sungai_bridge
+[tour] shot 63_pekan
+[tour] DONE
+WARNING: 8 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)
+ERROR: 2 RID allocations of type 'N17RendererSceneCull8InstanceE' were leaked at exit.

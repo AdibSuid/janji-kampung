@@ -3,6 +3,7 @@ extends Node3D
 ## Owns the player/world/UI wiring, input routing, interaction detection, dialogue actions,
 ## activity settlement, clock, autosave and the day-21 kenduri guard.
 
+const Neighbours = preload("res://game/core/neighbours.gd")
 const Data = preload("res://game/core/game_data.gd")
 const Rules = preload("res://game/core/kampung_rules.gd")
 const GameState = preload("res://game/core/game_state.gd")
@@ -53,6 +54,10 @@ var harvest_field_name: String = ""
 var harvest_carried: bool = false
 var harvest_stacked: int = 0
 var harvest_taken: int = 0
+var activity_origin := Vector3.ZERO
+var activity_yaw := 0.0
+var activity_rng := 0
+var chain_timer := 0.0
 var activity_ctx: String = ""
 var ride_speed: float = 0.0
 var ride_steer_accum: float = 0.0
@@ -62,6 +67,9 @@ var foot_warned: bool = false
 var backgrounded: bool = false
 var confirm_cb: Callable = Callable()
 
+var field_work := preload("res://game/world/field_work.gd").new()
+var tackle := preload("res://game/world/fishing_rig.gd").new()
+var speaker: Node3D
 var current_actions: Array = []
 var direction: Dictionary = {}
 var custom_hint: Dictionary = {}
@@ -81,6 +89,9 @@ func _ready() -> void:
 	gs = GameState.new()
 	save = SaveSystem.new(save_prefix_override if save_prefix_override != "" else SAVE_PREFIX)
 	save.delete_temp_only()
+	var title_info := save.peek()
+	if title_info.valid:
+		gs.settings = title_info.settings.duplicate(true)
 	# ---- world
 	world = World.new()
 	world.name = "KampungWorld"
@@ -103,13 +114,15 @@ func _ready() -> void:
 	hud = HudScript.new()
 	add_child(hud)
 	dialogue = DialogueBox.new()
-	dialogue.panel_mouse_ignore_children()
 	var d_layer := CanvasLayer.new()
 	d_layer.layer = 12
 	add_child(d_layer)
 	d_layer.add_child(dialogue)
 	overlay = ActivityOverlay.new()
 	overlay.audio_ref = audio
+	overlay.world = world
+	add_child(tackle)
+	add_child(field_work)
 	var o_layer := CanvasLayer.new()
 	o_layer.layer = 14
 	add_child(o_layer)
@@ -127,9 +140,6 @@ func _ready() -> void:
 	_apply_settings_live()
 	_refresh_ui_text()
 	_show_title()
-
-func save_system_temp_cleanup() -> void:
-	pass
 
 func _apply_safe_area() -> void:
 	var safe := Vector4(0, 0, 0, 0)
@@ -220,6 +230,8 @@ func _show_title() -> void:
 	player.set_move(Vector3.ZERO, 0.0)
 	audio.set_weather(false, false)
 	audio.set_moving("", 0.0)
+	audio.set_place("",false)
+	audio.set_context("home",false)
 	gs.player_pos = [START_POS.x, 0.0, START_POS.z]
 	gs.player_yaw = START_YAW
 	gs.transport = "walk"
@@ -227,6 +239,9 @@ func _show_title() -> void:
 	world.refresh_npc_slots(gs)
 	world.sync_state(gs, true)
 	_sync_vehicles(true)
+	cam.fov = 47.
+	cam.position = Vector3(-126,2.15,4.9)
+	cam.look_at(Vector3(-135,2.29,-6),Vector3.UP)
 	menus.show_title(save.peek(), float(gs.settings.get("text_size", 1.0)))
 
 func _place_player_at_start() -> void:
@@ -260,11 +275,14 @@ func _start_new_after_confirm(ok: bool) -> void:
 		start_new_game(GameState.DEFAULT_SEED)
 
 func start_new_game(seed_value: int = GameState.DEFAULT_SEED) -> void:
+	title_changes.clear()
 	var keep_settings: Dictionary = gs.settings.duplicate(true)
 	gs.new_game(seed_value)
 	gs.settings = keep_settings
-	save.delete_save()
 	_begin_play(false)
+	_autosave(true)
+
+var title_changes: Dictionary = {}
 
 func _continue_game() -> void:
 	var r := save.load_state(gs)
@@ -273,6 +291,9 @@ func _continue_game() -> void:
 		menus.show_confirm("Simpanan tidak dapat dibaca", "Fail simpanan rosak dan tiada sandaran yang sah. Mulakan permainan baru?", "Main baru", "Kembali")
 		confirm_cb = Callable(self, "_start_new_after_confirm")
 		return
+	if not title_changes.is_empty():
+		gs.settings.merge(title_changes,true)
+		title_changes.clear()
 	_begin_play(true)
 	if str(r["source"]) == "backup":
 		hud.show_toast("Simpanan utama rosak — sandaran dipulihkan.", "info")
@@ -287,7 +308,8 @@ func _begin_play(continued: bool) -> void:
 	menus.hide_all()
 	for k in panels.keys():
 		panels[k].visible = false
-	clock_accum = 0.0
+	clock_accum = gs.clock_fraction
+	_intro_clock = 0.0
 	last_minute_seen = -1
 	last_day_seen = -1
 	direction = {}
@@ -295,7 +317,7 @@ func _begin_play(continued: bool) -> void:
 	intro_timers = []
 	player.pose_override = ""
 	player.set_carrying(false)
-	cam.configure(gs.settings, player.get_rid())
+	_apply_settings_live()
 	cam.sensitivity = float(gs.settings.get("sensitivity", 1.0))
 	hud.set_accessibility(gs.settings)
 	hud.set_hud_visible(true)
@@ -321,11 +343,11 @@ func _begin_play(continued: bool) -> void:
 	_update_hint()
 	if not continued:
 		# intro timers: camera hint then Timah's opening line (first 15 seconds)
-		intro_timers = [{"at": 4.5, "kind": "cam_hint", "done": false}, {"at": 9.0, "kind": "timah_line", "done": false}]
+		intro_timers = [{"at": 5.8, "kind": "cam_hint", "done": false}, {"at": .45, "kind": "timah_line", "done": false}]
 		audio.play("drip", -8.0)
 		audio.play("bird", -12.0)
 		if bool(gs.settings.get("tutorial_hints", true)):
-			hud.set_hint("Pergi ke Kedai Runcit Pak Din di timur jalan utama.")
+			hud.set_hint("")
 			_set_direction(Data.loc_pos("LOC_KEDAI"), "Kedai Runcit", -1, "tutorial_kedai")
 	else:
 		# restore pending day-21 event or resume an interrupted sleep
@@ -361,23 +383,12 @@ func _process(delta: float) -> void:
 				guard += 1
 				clock_accum -= 1.0
 				_on_clock_tick()
-		elif overlay.active or harvest_active:
-			# activity time is settled on completion/cancel; preserve fraction while paused elsewhere
-			pass
-	# intro timers
-	for it in intro_timers:
-		if bool(it["done"]):
-			continue
-		var at: float = float(it["at"])
-		if at <= 0.0 or _since_intro(at):
-			pass
 	# other per-frame updates
 	if screen == "playing":
-		_update_intro(delta)
 		# input → movement
 		var axis := _read_move_axis()
 		_update_player_movement(axis)
-		world.tick_npcs(delta)
+		if _can_move() or dialogue.is_open(): world.tick_npcs(delta,player.position)
 		world.update_rain_follow(player.global_position)
 		# camera
 		var tpos: Vector3 = player.global_position
@@ -385,9 +396,32 @@ func _process(delta: float) -> void:
 		if player.riding != "":
 			tpos = vehicles[player.riding].global_position
 			tyaw = vehicles[player.riding].rotation.y
-		if not overlay.active and not kenduri_event:
+		if speaker != null and dialogue.is_open() and not overlay.active:
+			var eye_target := tpos
+			if world.npc_slot(str(speaker.get_meta("npc_id","")))=="kedai":
+				eye_target = speaker.position+Vector3(clampf(tpos.x-speaker.position.x,-.6,.6),0,2.)
+				speaker.rotation.y = atan2(speaker.position.x-eye_target.x,-2.)
+			cam.conversation(speaker,eye_target)
+			speaker.gesture = "talk"
+			player.human.visible = false
+		elif not overlay.active and not kenduri_event:
+			if speaker != null:
+				speaker.gesture = ""
+				speaker = null
+			player.human.visible = true
 			cam.update_camera(delta, tpos, tyaw, Vector2(axis.x, axis.y).length() > 0.2 and (player.riding != "" or player.current_speed > 0.4))
+		if dialogue.is_open():
+			hud.root.visible = false
+		elif not menus.is_open() and not overlay.active and active_modal=="" and not kenduri_event:
+			hud.root.visible = true
+		if activity_ctx=="fishing":
+			player.pose_override = "reel" if overlay.fish_phase in ["tension","bite"] else "cast"
+		field_work.update(overlay,player,cam)
 		player.animate(delta)
+		if activity_ctx=="fishing" and overlay.active:
+			tackle.update(cam,player,overlay)
+		else:
+			tackle.visible = false
 		# throttled syncs
 		sync_timer += delta
 		if sync_timer >= 0.25:
@@ -405,17 +439,26 @@ func _process(delta: float) -> void:
 		if harvest_active:
 			world.tick_harvest_anim(delta)
 		audio.set_moving(player.riding, ride_speed)
+		audio.walk(player.global_position,player.riding=="" and _can_move(),gs.is_wet() and (player.position.z<3. or player.position.x<100.))
 		# intro timers
-		_tick_intro(delta)
+		if _clock_running() and not intro_timers.is_empty():
+			if _intro_clock<3.2 and not cam.reduced_motion and axis.length()<.05 and absf(cam.yaw-START_YAW)<.015 and absf(cam.pitch-.188)<.01:
+				var ease := smoothstep(0.,3.2,_intro_clock)
+				var angle := lerp_angle(atan2(3.3,4.2),cam.yaw,ease)
+				var radius := lerpf(5.34,cam.distance*cos(cam.pitch),ease)
+				cam.position = player.position+Vector3(sin(angle)*radius,lerpf(1.94,cam.position.y,ease),cos(angle)*radius)
+				cam.look_at(Vector3(-127.3,1.42,-2.5).lerp(player.position+Vector3.UP*1.32,ease),Vector3.UP)
+			elif _intro_clock<3.2:
+				_intro_clock = 3.2
+			if gs.day != 1 or player.position.distance_to(START_POS) > 20:
+				intro_timers.clear()
+				if world.npc_node("NPC_TIMAH").gesture=="wave": world.npc_node("NPC_TIMAH").gesture=""
+				hud.show_subtitle("","",0.)
+			else:
+				_tick_intro(delta)
 
 var _intro_clock: float = 0.0
 var _intro_active: bool = false
-
-func _since_intro(_at: float) -> bool:
-	return false
-
-func _update_intro(_delta: float) -> void:
-	pass
 
 func _tick_intro(delta: float) -> void:
 	if intro_timers.is_empty():
@@ -423,6 +466,9 @@ func _tick_intro(delta: float) -> void:
 		return
 	_intro_active = true
 	_intro_clock += delta
+	if _intro_clock > 3.45:
+		var timah: Node3D = world.npc_node("NPC_TIMAH")
+		if timah.gesture=="wave": timah.gesture=""
 	for it in intro_timers:
 		if bool(it["done"]):
 			continue
@@ -435,6 +481,7 @@ func _tick_intro(delta: float) -> void:
 				"timah_line":
 					hud.show_subtitle("Mak Cik Timah", "Pagi, Mat. Licin lagi jalan tu.", 4.2)
 					audio.play("drip", -10.0)
+					world.npc_node("NPC_TIMAH").gesture = "wave"
 
 func _on_clock_tick() -> void:
 	if not _clock_running():
@@ -500,6 +547,11 @@ func _sync_audio_place() -> void:
 		kind = "sungai"
 	elif p.x > 55.0 and p.x < 100.0 and p.z > 70.0 and p.z < 195.0:
 		kind = "anak_sungai"
+	var region := "river" if kind!="" else ""
+	if p.distance_squared_to(Vector3(-125,0,3.8))<175.: region="home"
+	elif p.distance_squared_to(Vector3(26,0,6))<138.: region="warung"
+	elif p.z>294. and (_pasar_open() or world.kenduri_root.visible): region="market"
+	audio.set_context(region,gs.minute>=1125)
 	audio.set_place(kind, gs.is_rainy())
 	audio.set_weather(gs.is_rainy(), gs.is_heavy())
 
@@ -550,7 +602,8 @@ func _update_player_movement(axis: Vector2) -> void:
 	var dir_w := _camera_forward() * (-axis.y) + _camera_right() * axis.x
 	if dir_w.length() > 1.0:
 		dir_w = dir_w.normalized()
-	player.set_move(dir_w, Data.WALK_SPEED)
+	var wet_track: bool = gs.is_wet() and world.on_dirt(player.position)
+	player.set_move(dir_w, Data.WALK_SPEED * dir_w.length() * (0.8 if wet_track else 1.0))
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
@@ -695,14 +748,16 @@ func _refresh_actions() -> void:
 	if vkey_near != "":
 		list.append({"id": "ride:" + vkey_near, "label": "Naik", "primary": list.is_empty(), "sub": "Basikal" if vkey_near == "bike" else "Kapcai"})
 		list.append({"id": "cargo:" + vkey_near, "label": "Pindah muatan", "sub": "Beg ↔ kenderaan"})
+	if _dist2(p, world.street.COOPS[0])<2.35 and gs.daily_count("ayam")==0:
+		list.append({"id":"ayam","label":"Tabur dedak","primary":list.is_empty(),"sub":"Ayam kampung · 5 min"})
 	# ----- home sleep
 	if _dist2(p, Vector3(-126.0, 0, -2.4)) < 4.0:
 		list.append({"id": "sleep", "label": "Tidur", "primary": list.is_empty(), "sub": "Sampai esok"})
 	# ----- pasar malam stalls
 	if _pasar_open():
-		if _dist2(p, Vector3(123.4, 0, 303.2)) < 3.4:
+		if minf(_dist2(p,Vector3(123.4,0,304)),_dist2(p,Vector3(123.4,0,316))) < 3.4:
 			list.append({"id": "pasar_food", "label": "Beli makan", "primary": list.is_empty(), "sub": "RM3"})
-		elif _dist2(p, Vector3(132.6, 0, 303.2)) < 3.4:
+		elif minf(_dist2(p,Vector3(132.6,0,304)),_dist2(p,Vector3(132.6,0,322))) < 3.4:
 			list.append({"id": "pasar_goods", "label": "Beli kuih", "primary": list.is_empty(), "sub": "RM2"})
 	# ----- world pickups (full-bag fish, spilled cargo)
 	for pk in gs.pickups_near(p, 2.6):
@@ -747,16 +802,22 @@ func _nearest_vehicle(p: Vector3, radius: float) -> String:
 			best = vkey
 	return best
 
+func _nearby_story() -> String:
+	for key: String in [Data.RUMOUR_FISH,"R_DIN_JERUK","R_LAN_BEKAL"]:
+		var rumour: Dictionary = Data.RUMOURS[key]
+		if gs.day!=rumour.offer_day or not gs.note_by_template(key).is_empty(): continue
+		if key==Data.RUMOUR_FISH and (gs.minute>=660 or gs.get_flag("fish_rumour_listened",false)): continue
+		var a: String = rumour.speakers[0]
+		var b: String = rumour.speakers[1]
+		if not world.npc_visible(a) or not world.npc_visible(b): continue
+		var start: Vector3 = world.npc_pos(a)
+		var end: Vector3 = world.npc_pos(b)
+		if start.distance_to(end)<8.0 and player.position.distance_to(start.lerp(end,.5))<9.:
+			return key
+	return ""
+
 func _listen_available() -> bool:
-	if gs.day != 1 or gs.minute >= 660:
-		return false
-	if Data.npc_slot("NPC_DIN", gs.day, gs.minute) != "kedai" or Data.npc_slot("NPC_ZALEHA", gs.day, gs.minute) != "kedai":
-		return false
-	if player.global_position.distance_to(Vector3(12.5, 0, -1.0)) > 9.0:
-		return false
-	if bool(gs.get_flag("fish_rumour_listened", false)):
-		return false
-	return true
+	return _nearby_story()!=""
 
 func _pasar_open() -> bool:
 	return (gs.day % 3 == 0) and gs.minute >= Data.PASAR_FROM and gs.minute < Data.PASAR_UNTIL
@@ -860,6 +921,14 @@ func _on_action_pressed(id: String) -> void:
 		_open_cargo(id.substr(12), true)
 	elif id.begins_with("pickup:"):
 		_collect_pickup(id.substr(7))
+	elif id == "ayam" and gs.daily_count("ayam")==0:
+		gs.bump_daily("ayam")
+		gs.add_memory("M_AYAM")
+		world.street.fed = true
+		audio.play("cluck",-9.,1.08)
+		hud.show_subtitle("Mak Cik Timah", "Anak ayam tu dah pandai ikut hang, Mat.",3.8)
+		_after_activity_time(5,true)
+		_refresh_actions()
 	elif id == "pasar_food":
 		_open_shop("pasar", "buy")
 	elif id == "pasar_goods":
@@ -883,10 +952,12 @@ func _disabled_reason(id: String) -> String:
 
 # ================================================================ listening
 func _do_listen() -> void:
-	var result: String = gs.record_note(Data.RUMOUR_FISH)
+	var key := _nearby_story()
+	if key=="": return
+	var result: String = gs.record_note(key)
 	match result:
 		"record":
-			gs.set_flag("fish_rumour_listened", true)
+			if key==Data.RUMOUR_FISH: gs.set_flag("fish_rumour_listened", true)
 			hud.show_toast("Catatan didengar — lihat dalam Buku Janji (Catatan).", "good")
 			audio.play("success", -8.0)
 			_autosave()
@@ -899,9 +970,15 @@ func _do_listen() -> void:
 
 # ================================================================ dialogue engine
 func _talk(npc_id: String) -> void:
-	var block: Dictionary = Dialogue.build(npc_id, gs)
+	var block := Neighbours.dialogue(Dialogue.build(npc_id,gs),npc_id,gs)
+	for note: Dictionary in gs.notes:
+		if note.source_npc==npc_id and note.template_id!=Data.RUMOUR_FISH and gs.confirm_note(note.template_id):
+			_autosave()
+	gs.set_flag("visit_"+npc_id,gs.day)
 	var npc = world.npc_node(npc_id)
+	speaker = npc
 	if npc != null:
+		npc.set_meta("npc_id",npc_id)
 		# face each other
 		var d: Vector3 = player.global_position - npc.global_position
 		d.y = 0
@@ -970,6 +1047,26 @@ func _exec_dialogue_action(action: Dictionary) -> Dictionary:
 	match t:
 		"close":
 			return {"next": true}
+		"offer","bring","extend","repair":
+			var who := str(action.who)
+			var instance := str(action.get("promise",""))
+			if speaker!=world.npc_node(who) or not world.npc_visible(who): return {"next":false}
+			if t!="offer" and Neighbours.record(gs,who).get("instance_id","")!=instance: return {"next":false}
+			var line := ""
+			match t:
+				"offer":
+					if Neighbours.accept(gs,who): line = "Terima kasih, Mat. Esok sebelum pukul sebelas, na."
+				"bring":
+					if Neighbours.deliver(gs,who,instance): line = Neighbours.STORIES[who].thanks
+				"extend":
+					if gs.reschedule_promise(instance): line = "Baiklah, aku tunggu sehari lagi."
+				"repair":
+					if gs.apologise_promise(instance).ok: line = "Takpa, Mat. Lain kali habaq awal sikit."
+			if line.is_empty(): return {"next":false}
+			_autosave()
+			_update_hint()
+			audio.play("success",-9.)
+			return {"block":Dialogue.block([Dialogue.say(Data.npc_name(who),line)])}
 		"accept_fish":
 			var p: Dictionary = gs.accept_fish_promise()
 			hud.show_toast("Janji diterima — tarikh akhir: %s" % Data.deadline_text(int(p["deadline_day"]), int(p["deadline_minute"])), "good")
@@ -1136,12 +1233,16 @@ func _on_cargo_changed() -> void:
 	world.sync_state(gs, false)
 
 func _on_ledger_direction(pos: Vector3, label: String) -> void:
-	_set_direction(pos, label, 240.0)
+	_set_direction(pos, label, 240.0,"ledger")
 	_close_panel("ledger")
 	hud.show_toast("Penunjuk arah ditetapkan ke %s." % label, "info")
 
 # ================================================================ activities: fishing / rubber / fruit / sawit / takraw
 func _begin_activity(ctx: String) -> void:
+	activity_origin = player.global_position
+	activity_yaw = player.facing_yaw
+	activity_rng = gs.rng.state
+	player.teleport(activity_origin, activity_yaw)
 	activity_ctx = ctx
 	hud.release_all()
 	hud.set_actions([])
@@ -1164,28 +1265,36 @@ func _start_fishing(spot_id: String) -> void:
 		player.facing_yaw = atan2(-d.x, -d.z)
 		player.human.rotation.y = player.facing_yaw
 	overlay.start_fishing(sp, gs, gs.settings)
+	player.human.visible = true
+	tackle.frame(cam,player,wp,gs.water_level())
+	tackle.update(cam,player,overlay)
 
 func _start_rubber(tree_id: String) -> void:
 	_begin_activity("rubber")
 	rubber_target_id = tree_id
-	player.pose_override = "hold"
+	player.pose_override = "work"
 	overlay.start_rubber(tree_id, gs, gs.settings)
+	field_work.start("rubber",world.rubber_cuts[tree_id].global_position,cam,overlay,player)
 
 func _start_fruit(tree_id: String) -> void:
 	_begin_activity("fruit")
 	fruit_target_id = tree_id
 	player.pose_override = "hold"
 	overlay.start_fruit(tree_id, gs, gs.settings)
+	var fruit: Node3D = world.fruit_clusters[tree_id]
+	field_work.start("fruit",fruit.global_position,cam,overlay,player,fruit)
 
 func _start_sawit() -> void:
 	_begin_activity("sawit")
 	player.pose_override = "hold"
 	overlay.start_sawit(gs, gs.settings)
+	field_work.start("sawit",Data.SAWIT_PALM,cam,overlay,player,world.sawit_clusters)
 
 func _start_takraw() -> void:
 	_begin_activity("takraw")
 	player.pose_override = "hold"
 	overlay.start_takraw(gs, gs.settings)
+	field_work.start("takraw",player.position,cam,overlay,player)
 
 func _collect_latex(tree_id: String) -> void:
 	var r: String = gs.rubber_collect(tree_id)
@@ -1217,6 +1326,7 @@ func _collect_pickup(pickup_id: String) -> void:
 		hud.show_toast("Ruang penuh.", "bad")
 
 func _on_activity_finished(res: Dictionary) -> void:
+	field_work.finish(player)
 	var kind: String = str(res.get("kind", ""))
 	player.pose_override = ""
 	hud.set_hud_visible(true)
@@ -1279,10 +1389,7 @@ func _last_fish_spot() -> String:
 func _after_activity_time(mins: int, save_now: bool) -> void:
 	gs.refresh_rng_state()
 	var res: Dictionary = gs.advance_time(mins)
-	if save_now:
-		_autosave()
-	else:
-		_autosave()
+	_autosave()
 	world.sync_state(gs, false)
 	_refresh_hud()
 	_process_time_result(res)
@@ -1380,6 +1487,8 @@ func _start_harvest(field: String) -> void:
 	if field == "" or not gs.paddy_field_workable(field):
 		hud.show_toast("Petak ini tidak boleh dituai sekarang.", "info")
 		return
+	activity_origin = player.global_position
+	activity_yaw = player.facing_yaw
 	harvest_active = true
 	harvest_field = field
 	harvest_carried = false
@@ -1433,9 +1542,7 @@ func _finish_harvest(completed: bool) -> void:
 		hud.show_toast("Tuai selesai! Upah RM8.00 (+60 min). Kak Suri berterima kasih.", "good")
 		audio.play("success", -6.0)
 		player.pose_override = ""
-		_autosave()
-		var res: Dictionary = gs.advance_time(60)
-		_process_time_result(res)
+		_after_activity_time(60, true)
 	else:
 		hud.show_toast("Kerja tuai dibatalkan. Tiada bayaran, tiada masa dicaj.", "info")
 		_refresh_actions()
@@ -1474,11 +1581,12 @@ func _begin_riding(vkey: String) -> void:
 	player.set_riding(vkey)
 	player.global_position = body.global_position
 	player.facing_yaw = body.rotation.y
-	player.human.rotation.y = 0.0
-	player.human.position = Vector3(0, 0.18 if vkey == "bike" else 0.04, 0.18 if vkey == "bike" else 0.22)
+	player.human.rotation.y = body.rotation.y
+	player.human.position = Vector3.ZERO
 	gs.transport = vkey
 	ride_speed = 0.0
 	ride_steer_accum = 0.0
+	ride_sharp_clock = 0.0
 	ride_warned = false
 	foot_warned = false
 	hud.release_all()
@@ -1606,6 +1714,8 @@ func _physics_process(delta: float) -> void:
 	if imbalance >= 2 and not ride_warned:
 		ride_warned = true
 		hud.show_toast("Muatan tidak seimbang — stereng berat%s." % (" dan laju berkurang" if imbalance >= 3 else ""), "info")
+	if gs.is_wet() and world.on_dirt(body.position):
+		speed_mult *= 0.8
 	if axis.length() > 0.08:
 		var dir_w: Vector3 = _camera_forward() * (-axis.y) + _camera_right() * axis.x
 		if dir_w.length() > 0.05:
@@ -1614,7 +1724,7 @@ func _physics_process(delta: float) -> void:
 			var turn_rate: float = (2.9 if vkey == "bike" else 2.3) * steer_mult
 			var step: float = clampf(diff, -turn_rate * delta, turn_rate * delta)
 			body.rotation.y += step
-			ride_steer_accum += absf(diff)
+			ride_steer_accum = ride_steer_accum + absf(step) if absf(diff) > 0.48 else 0.0
 			var throttle: float = clampf(axis.length(), 0.0, 1.0) * clampf(1.0 - absf(diff) * 0.55, 0.25, 1.0)
 			ride_speed = move_toward(ride_speed, max_speed * throttle * speed_mult, (3.2 if vkey == "bike" else 5.5) * delta)
 	else:
@@ -1622,11 +1732,11 @@ func _physics_process(delta: float) -> void:
 	# bicycle spill rule on wet dirt with imbalance 3 and a sharp turn
 	if vkey == "bike":
 		ride_sharp_clock = maxf(ride_sharp_clock - delta, 0.0)
-		if ride_steer_accum > 1.3:
-			ride_sharp_clock = 0.6
+		var sharp := ride_steer_accum > 0.36 and ride_sharp_clock <= 0.0
+		if sharp:
+			ride_sharp_clock = 1.2
 			ride_steer_accum = 0.0
-		if ride_sharp_clock > 0.0 and ride_speed > 3.0 and GsSpill(gs, front_u, rear_u, ride_speed):
-			ride_sharp_clock = 0.0
+		if sharp and ride_speed > 3.0 and world.on_dirt(body.position) and GsSpill(gs, front_u, rear_u, ride_speed):
 			var rack: String = "front" if front_u >= rear_u else "rear"
 			var lst: Array = gs.cargo_list("bike", rack)
 			if not lst.is_empty():
@@ -1648,15 +1758,18 @@ func _physics_process(delta: float) -> void:
 	body.global_position.x = clampf(body.global_position.x, -160.0, 160.0)
 	body.global_position.z = clampf(body.global_position.z, -158.0, 352.0)
 	body.global_position.y = 0.0
-	if body.get_slide_collision_count() > 0:
+	if body.is_on_wall():
 		# gentle bump: lose some speed
 		ride_speed *= 0.86
 	player.global_position = body.global_position
 	player.facing_yaw = body.rotation.y
 	player.current_speed = ride_speed
+	player.human.rotation.y = body.rotation.y
 	if ride_speed > 6.0:
 		cam.add_shake(0.03)
-	if int(Time.get_ticks_msec() / 400) % 2 == 0 and ride_speed > 1.0 and not is_kapcai:
+	chain_timer -= delta
+	if chain_timer <= 0.0 and ride_speed > 1.0 and not is_kapcai:
+		chain_timer = 1.8 / ride_speed
 		audio.play("reel", -30.0, 0.5)
 
 func GsSpill(state, front: int, rear: int, _spd: float) -> bool:
@@ -1716,6 +1829,9 @@ func _on_woke(res: Dictionary) -> void:
 			"title": "Janji masih aktif",
 			"text": "Hantar 1 ikan kepada Mak Cik Zaleha sebelum %s." % Data.deadline_text(int(act["deadline_day"]), int(act["deadline_minute"])),
 		})
+	for task: Dictionary in gs.promises:
+		if task.template_id!=Data.PROMISE_FISH and task.state in ["accepted","rescheduled"]:
+			events.append({"kind":"info","title":Data.npc_name(task.source_npc),"text":"%s · %s"%[Data.item_name(task.required_item),Data.deadline_text(task.deadline_day,task.deadline_minute)]})
 	if gs.day == Data.KENDURI_DAY:
 		events.append({"kind": "info", "title": "Hari kenduri!", "text": "Kenduri keluarga di pekan bermula pukul 12:00 tengah hari. Mat sentiasa dijemput."})
 	if gs.day >= 15 and gs.day <= 20:
@@ -1855,17 +1971,21 @@ func _on_pause_action(action: String) -> void:
 
 func _on_settings_changed() -> void:
 	_apply_settings_live()
-	if screen == "playing" and active_modal == "":
+	if screen == "title":
+		title_changes = gs.settings.duplicate(true)
+	if screen == "playing" and not overlay.active and not harvest_active:
 		_autosave()
 
 func _apply_settings_live() -> void:
 	if gs == null or cam == null or hud == null or audio == null or world == null:
 		return
 	var s: Dictionary = gs.settings
+	menus.text_scale = float(s.text_size)
 	cam.configure(s, player.get_rid())
 	hud.set_accessibility(s)
 	dialogue.apply_settings(s)
 	audio.apply_settings(s)
+	preload("res://game/world/render_profile.gd").apply(get_viewport(),world,bool(s.battery_saver))
 	world.sun.shadow_enabled = bool(s.get("shadows", true))
 	world.set_effects_enabled(bool(s.get("effects", true)))
 	if not bool(s.get("direction_marker", true)):
@@ -1936,7 +2056,10 @@ func _on_confirm_result(ok: bool) -> void:
 	if cb.is_valid():
 		cb.call(ok)
 	if screen == "title" and not menus.is_open():
-		menus.show_title(save.peek(), float(gs.settings.get("text_size", 1.0)))
+		cam.fov = 47.
+	cam.position = Vector3(-126,2.15,4.9)
+	cam.look_at(Vector3(-135,2.29,-6),Vector3.UP)
+	menus.show_title(save.peek(), float(gs.settings.get("text_size", 1.0)))
 
 # ================================================================ hints & direction
 func _set_direction(pos: Vector3, label: String, seconds: float = -1.0, tag: String = "") -> void:
@@ -1997,7 +2120,7 @@ func _update_hint() -> void:
 		if gs.day == int(p["deadline_day"]):
 			text = "Janji ikan dengan Mak Cik Zaleha: sebelum %s. Dia menunggu di kedai." % Data.time_text(int(p["deadline_minute"]))
 		else:
-			text = "Janji ikan dengan Mak Cik Zaleha — tarikh akhir %s." % Data.deadline_text(int(p["deadline_day"]), int(p["deadline_minute"]))
+			text = "Ikan untuk Mak Cik Zaleha  ·  %s" % Data.deadline_text(int(p["deadline_day"]), int(p["deadline_minute"]))
 		var slot: String = Data.npc_slot("NPC_ZALEHA", gs.day, gs.minute)
 		dir_pos = Data.npc_slot_pos("NPC_ZALEHA", slot) if slot != "" else Data.loc_pos("LOC_ZALEHA_HOME")
 		dir_label = "Mak Cik Zaleha"
@@ -2008,13 +2131,13 @@ func _update_hint() -> void:
 		dir_label = "Kenduri"
 		dir_tag = "kenduri"
 	elif gs.day == 1 and not bool(gs.get_flag("tutorial_kedai", false)):
-		text = "Pergi ke Kedai Runcit Pak Din di timur jalan utama."
+		text = ""
 		dir_pos = Data.loc_pos("LOC_KEDAI")
 		dir_label = "Kedai Runcit"
 		dir_tag = "tutorial_kedai"
 		gated = true
 	elif gs.day == 1 and not bool(gs.get_flag("tutorial_titi", false)) and gs.minute < 720:
-		text = "Dengar khabar di kedai (tahan “Dengar”), atau teruskan ke titi untuk jumpa Lan."
+		text = "Tahan Dengar untuk dengar khabar." if _listen_available() else ""
 		dir_pos = Data.loc_pos("LOC_TITI")
 		dir_label = "Titi"
 		dir_tag = "tutorial_titi"
@@ -2026,6 +2149,9 @@ func _update_hint() -> void:
 		text = ""
 		dir_pos = null
 	hud.set_hint(text)
+	if direction.get("tag","")=="ledger":
+		_update_direction_state()
+		return
 	if dir_pos != null:
 		if not direction.is_empty() and str(direction.get("tag", "")) == dir_tag and direction["label"] == dir_label:
 			direction["pos"] = dir_pos
@@ -2056,9 +2182,11 @@ func _autosave(announce: bool = false) -> bool:
 		gs.player_pos = [player.global_position.x, 0.0, player.global_position.z]
 		gs.player_yaw = player.facing_yaw
 		gs.transport = "walk"
+	gs.clock_fraction = clock_accum
 	gs.refresh_rng_state()
 	var ok: bool = save.save_state(gs)
-	if not ok and announce:
+	if not ok:
+		hud.show_toast("Simpanan gagal. Cuba lagi.", "bad")
 		push_warning("save failed: " + save.last_error)
 	return ok
 
@@ -2135,12 +2263,12 @@ func _back_from_pause_layer() -> void:
 			_on_pause_action("resume")
 		"settings":
 			if menus.settings_back_to_pause:
-				menus.show_pause(false)
+				menus.show_pause(menus.pause_at_home)
 			else:
 				menus.show_title(save.peek(), _title_text_scale())
 		"guide":
 			if menus._guide_back == "pause":
-				menus.show_pause(false)
+				menus.show_pause(menus.pause_at_home)
 			else:
 				menus.show_title(save.peek(), _title_text_scale())
 		"confirm":
@@ -2154,8 +2282,11 @@ func _on_app_background() -> void:
 	if screen != "playing" or backgrounded:
 		return
 	backgrounded = true
+	field_work.finish(player)
 	# interruption: roll back any unsettled activity with no reward and no time cost
 	if overlay.active:
+		player.teleport(activity_origin, activity_yaw)
+		gs.rng.state = activity_rng
 		overlay.deactivate()
 		player.pose_override = ""
 		activity_ctx = ""
@@ -2164,6 +2295,7 @@ func _on_app_background() -> void:
 		hud.input_enabled = true
 		hud.show_toast("Aktiviti dibatalkan kerana aplikasi dijeda. Tiada ganjaran separa diberikan.", "info")
 	if harvest_active:
+		player.teleport(activity_origin, activity_yaw)
 		harvest_active = false
 		harvest_carried = false
 		player.set_carrying(false)
@@ -2177,11 +2309,13 @@ func _on_app_resume() -> void:
 	if not backgrounded:
 		return
 	backgrounded = false
+	if screen == "playing" and kenduri_event and not dialogue.is_open() and not overlay.active:
+		_trigger_kenduri(false)
+		return
 	if screen == "playing" and not menus.is_open() and not dialogue.is_open():
+		if panels.has(active_modal):
+			panels[active_modal].hide_panel()
 		# show the pause menu on resume
 		active_modal = ""
 		hud.root.visible = true
 		_open_pause()
-
-func delete_temp_only_placeholder() -> void:
-	pass

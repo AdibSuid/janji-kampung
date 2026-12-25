@@ -207,8 +207,8 @@ const SLOT_POS := {
 	"home": Vector3(-129.2, 0, -2.6),
 	"warung": Vector3(26.5, 0, 3.4),
 	"warung_shelter": Vector3(26.5, 0, 3.2),
-	"kedai": Vector3(9.5, 0, -2.7),
-	"kedai_zaleha": Vector3(15.5, 0, -2.7),
+	"kedai": Vector3(9.5, 0, -1.93),
+	"kedai_zaleha": Vector3(15.5, 0, -1.93),
 	"titi": Vector3(12.6, 0.16, 101.5),
 	"titi_shelter": Vector3(20.5, 0, 96.4),
 	"bengkel": Vector3(112, 0, -2.8),
@@ -232,6 +232,9 @@ const KENDURI_POS := {
 
 ## World position for an NPC at a given slot. Zaleha stands beside Pak Din in the kedai slot.
 static func npc_slot_pos(npc_id: String, slot: String) -> Vector3:
+	if slot in ["warung","warung_shelter"]:
+		var x: float = {"NPC_RAHIM":22.7,"NPC_DIN":25.35,"NPC_TIMAH":27.4,"NPC_ZALEHA":30.21}.get(npc_id,26.5)
+		return Vector3(x,.12,3.65)
 	if slot == "kedai" and npc_id == "NPC_ZALEHA":
 		return SLOT_POS["kedai_zaleha"]
 	if slot == "bengkel" and npc_id == "NPC_LAN":
@@ -249,10 +252,10 @@ static func npc_slot_pos(npc_id: String, slot: String) -> Vector3:
 static func npc_facing(npc_id: String, slot: String) -> float:
 	# yaw in radians; 0 faces -Z (north), PI faces +Z (south)
 	match slot:
-		"home": return 0.0 if npc_id == "NPC_TIMAH" else PI
+		"home": return -1.98 if npc_id == "NPC_TIMAH" else PI
 		"kedai", "bengkel": return PI
 		"warung", "warung_shelter": return 0.0
-		"titi", "titi_shelter": return PI * 0.85
+		"titi", "titi_shelter": return 0.14
 		"surau_home": return PI * 0.4
 		"bendang": return -PI * 0.5
 		"fruit_grove": return PI * 0.5
@@ -272,6 +275,8 @@ const RUMOURS := {
 		"note": "Mak Cik Zaleha belum ada ikan untuk makan tengah hari esok. Pak Din cadangkan tengok rezeki di parit.",
 		"offer_day": 1,
 	},
+	"R_DIN_JERUK":{"source":"NPC_DIN","speakers":["NPC_DIN","NPC_ZALEHA"],"title":"Balang jeruk Pak Din","note":"Pak Din nak buat jeruk macam arwah mak dia. Tanya pasal buah dusun.","offer_day":3},
+	"R_LAN_BEKAL":{"source":"NPC_LAN","speakers":["NPC_LAN","NPC_RAHIM"],"title":"Bekal adik Lan","note":"Adik Lan masuk acara lari. Lan tengah cari buah untuk bekal.","offer_day":5},
 	# Test-only fixtures used by the automated two-note cap checks. Never offered in normal play.
 	"R_TEST_A": {"source": "NPC_DIN", "speakers": ["NPC_DIN", "NPC_ZALEHA"], "title": "Ujian A", "note": "Catatan ujian A.", "offer_day": 0},
 	"R_TEST_B": {"source": "NPC_DIN", "speakers": ["NPC_DIN", "NPC_ZALEHA"], "title": "Ujian B", "note": "Catatan ujian B.", "offer_day": 0},
@@ -302,7 +307,7 @@ const MEMORY_LABELS := {
 const FISH_SPOTS := {
 	"SPOT_PARIT": {"water": "LOC_PARIT", "pos": Vector3(26, 0, 103.4), "water_pos": Vector3(26, -0.22, 100.0), "name": "Parit"},
 	"SPOT_TALI_AIR": {"water": "LOC_TALI_AIR", "pos": Vector3(-20, 0, 139.7), "water_pos": Vector3(-20, -0.18, 137.6), "name": "Tali air"},
-	"SPOT_ANAK_SUNGAI": {"water": "LOC_ANAK_SUNGAI", "pos": Vector3(80.2, 0, 141.8), "water_pos": Vector3(86.5, -0.18, 155.0), "name": "Anak sungai"},
+	"SPOT_ANAK_SUNGAI": {"water": "LOC_ANAK_SUNGAI", "pos": Vector3(80.2, 0, 141.8), "water_pos": Vector3(86.5, -0.18, 141.8), "name": "Anak sungai"},
 	"SPOT_SUNGAI": {"water": "LOC_SUNGAI", "pos": Vector3(140, 0, 193.2), "water_pos": Vector3(140, -0.3, 204.0), "name": "Sungai"},
 }
 

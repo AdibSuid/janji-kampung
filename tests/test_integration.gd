@@ -56,6 +56,7 @@ func _run() -> void:
 	await test_recovery_shortcuts_and_dialogues()
 	await test_android_back_navigation()
 	print("Janji Kampung integration: ", total - errors, "/", total, " checks passed")
+	await preload("res://tests/mixer.gd").drain(main)
 	quit(0 if errors == 0 else 1)
 
 # ================================================================ harness
@@ -64,10 +65,6 @@ func new_main(p_prefix: String = "") -> void:
 		main.queue_free()
 		await process_frame
 	prefix = p_prefix if p_prefix != "" else prefix
-	for suffix in ["", ".bak.json", ".tmp.json"]:
-		var path := ProjectSettings.globalize_path(prefix + suffix)
-		if FileAccess.file_exists(path):
-			DirAccess.remove_absolute(path)
 	var scene: Node = load("res://game/main.tscn").instantiate()
 	scene.save_prefix_override = prefix
 	scene.disable_focus_pause = true
@@ -76,7 +73,9 @@ func new_main(p_prefix: String = "") -> void:
 	await frames(2)
 
 func fresh(p_prefix: String = "", seed_value: int = 4242) -> void:
-	await new_main(p_prefix)
+	prefix = p_prefix if p_prefix != "" else prefix
+	preload("res://game/core/save_system.gd").new(prefix).delete_save()
+	await new_main(prefix)
 	main.start_new_game(seed_value)
 	await frames(3)
 	main.intro_timers = []
@@ -221,7 +220,7 @@ func cast_and_land_fish(forced: Dictionary, spot_id: String = "SPOT_PARIT") -> D
 func test_boot_and_new_game() -> void:
 	# instantiate and let _ready run on the first frame
 	prefix = "user://test_int_main"
-	for suffix in ["", ".bak.json", ".tmp.json"]:
+	for suffix in [".json", ".bak.json", ".tmp.json"]:
 		var path := ProjectSettings.globalize_path(prefix + suffix)
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
@@ -1603,7 +1602,7 @@ func test_audio_stream_safety() -> void:
 		check(nm + " loop_begin", w.loop_begin, 0)
 		ok(nm + " has sample data", frames > 1000)
 		ok(nm + " loop_end strictly inside buffer (loop_end=%d frames=%d)" % [w.loop_end, frames], w.loop_end > 0 and w.loop_end < frames)
-	for nm2 in ["drip", "bird", "tap", "coin", "success", "fail", "splash", "reel", "chop", "pluck", "kenduri"]:
+	for nm2 in ["drip", "bird", "tap", "coin", "success", "fail", "splash", "reel", "chop", "pluck", "kenduri", "foot", "squelch", "water", "cluck", "cups", "crickets"]:
 		var w2: AudioStreamWAV = main.audio.streams[nm2]
 		ok(nm2 + " one-shot does not loop", w2.loop_mode == AudioStreamWAV.LOOP_DISABLED and w2.data.size() > 200)
 	# Back handling config that stops Android's back gesture from closing the app.

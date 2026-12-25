@@ -8,7 +8,7 @@ signal event(kind: String, data: Dictionary)
 
 const Rules = preload("res://game/core/kampung_rules.gd")
 const Data = preload("res://game/core/game_data.gd")
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
 const DEFAULT_SEED := 20260701
 const TRUST_MIN := -2
 const TRUST_MAX := 3
@@ -23,7 +23,8 @@ const DEFAULT_SETTINGS := {
 	"tutorial_hints": true,
 	"direction_marker": true,
 	"follow_assist": false,
-	"camera_distance": 6.2,
+	"camera_distance": 4.8,
+	"battery_saver": true,
 	"shadows": true,
 	"effects": true,
 	"sfx": 0.9,
@@ -35,6 +36,7 @@ var day: int = 1
 var minute: int = Data.DAY_START
 var rng_seed: int = DEFAULT_SEED
 var rng_state: int = 0
+var clock_fraction: float = 0.0
 var cash_sen: int = 2000
 var bag: Array = []
 var upgrades: Dictionary = {}
@@ -75,6 +77,7 @@ func _init() -> void:
 # ------------------------------------------------------------------ lifecycle
 func new_game(seed_value: int = DEFAULT_SEED) -> void:
 	day = 1
+	clock_fraction = 0.0
 	minute = Data.DAY_START
 	rng_seed = seed_value
 	rng = RandomNumberGenerator.new()
@@ -124,6 +127,7 @@ func new_game(seed_value: int = DEFAULT_SEED) -> void:
 	daily = {}
 	if settings.is_empty():
 		settings = DEFAULT_SETTINGS.duplicate(true)
+		settings.battery_saver = OS.has_feature("mobile") or OS.has_feature("android")
 	else:
 		var keep := settings.duplicate(true)
 		settings = DEFAULT_SETTINGS.duplicate(true)
@@ -207,9 +211,9 @@ func _process_due_deadlines(res: Dictionary) -> void:
 				p["trust_applied"] = true
 				p["missed_loss"] = int(r["loss"])
 				p["missed_stamp"] = now
-				p["memory_event_id"] = "M_ZALEHA_FISH_MISSED"
+				p["memory_event_id"] = _memory_key(p,"MISSED")
 				npc_trust[src] = int(r["trust"])
-				add_memory("M_ZALEHA_FISH_MISSED")
+				add_memory(p.memory_event_id)
 				if res.has("missed"):
 					res["missed"].append(p["instance_id"])
 				emit_signal("event", "promise_missed", p.duplicate(true))
@@ -638,6 +642,9 @@ func accept_fish_promise() -> Dictionary:
 	emit_signal("changed")
 	return p
 
+func _memory_key(p: Dictionary, outcome: String) -> String:
+	return ("M_ZALEHA_FISH" if p.template_id==Data.PROMISE_FISH else str(p.template_id))+"_"+outcome
+
 func active_promise() -> Dictionary:
 	for p in promises:
 		if p["state"] in ["accepted", "rescheduled"]:
@@ -674,7 +681,7 @@ func deliver_fish(instance_id: String, item_id: String) -> Dictionary:
 		return {"ok": false, "reason": "missing"}
 	if p["state"] not in ["accepted", "rescheduled"]:
 		return {"ok": false, "reason": "state", "state": p["state"]}
-	if not Data.is_fish(item_id) or not bag.has(item_id):
+	if p.template_id!=Data.PROMISE_FISH or p.source_npc!="NPC_ZALEHA" or not Data.is_fish(item_id) or not bag.has(item_id):
 		return {"ok": false, "reason": "no_fish"}
 	var src: String = p["source_npc"]
 	var trust: int = int(npc_trust.get(src, 0))
@@ -692,7 +699,7 @@ func deliver_fish(instance_id: String, item_id: String) -> Dictionary:
 	p["reward_applied"] = true
 	p["memory_event_id"] = "M_ZALEHA_FISH_KEPT"
 	npc_trust[src] = int(r["trust"])
-	remove_memory("M_ZALEHA_FISH_MISSED")
+	remove_memory(_memory_key(p,"MISSED"))
 	add_memory("M_ZALEHA_FISH_KEPT")
 	emit_signal("event", "promise_kept", {"promise": p.duplicate(true), "item": item_id, "trust": int(r["trust"])})
 	emit_signal("changed")
@@ -711,10 +718,10 @@ func apologise_promise(instance_id: String) -> Dictionary:
 	p["state"] = "repaired"
 	p["repair_applied"] = true
 	p["repaired_stamp"] = now_stamp()
-	p["memory_event_id"] = "M_ZALEHA_FISH_REPAIRED"
+	p["memory_event_id"] = _memory_key(p,"REPAIRED")
 	npc_trust[src] = int(r["trust"])
-	remove_memory("M_ZALEHA_FISH_MISSED")
-	add_memory("M_ZALEHA_FISH_REPAIRED")
+	remove_memory(_memory_key(p,"MISSED"))
+	add_memory(p.memory_event_id)
 	emit_signal("event", "promise_repaired", {"promise": p.duplicate(true), "trust": int(r["trust"])})
 	emit_signal("changed")
 	return {"ok": true, "reason": "", "state": "repaired", "trust": int(r["trust"])}
@@ -1057,7 +1064,8 @@ func to_dict() -> Dictionary:
 		"version": SAVE_VERSION,
 		"day": day,
 		"minute": minute,
-		"rng_seed": rng_seed,
+		"rng_seed": str(rng_seed),
+		"clock_fraction": clock_fraction,
 		"rng_state": str(rng_state),
 		"cash_sen": cash_sen,
 		"bag": bag.duplicate(),
@@ -1136,6 +1144,7 @@ func from_dict(raw: Variant) -> bool:
 	new_game(_as_int(d.get("rng_seed", DEFAULT_SEED), DEFAULT_SEED))
 	day = v_day
 	minute = v_min
+	clock_fraction = clampf(_as_float(d.get("clock_fraction")), 0.0, 0.999999)
 	# seeds / rng
 	var st := str(d.get("rng_state", ""))
 	if st.is_valid_int():
@@ -1257,7 +1266,10 @@ func from_dict(raw: Variant) -> bool:
 	settings = DEFAULT_SETTINGS.duplicate(true)
 	for k in settings.keys():
 		if stg.has(k):
-			settings[k] = stg[k]
+			if settings[k] is bool:
+				settings[k] = _as_bool(stg[k], settings[k])
+			else:
+				settings[k] = _as_float(stg[k], settings[k])
 	pending_target = _as_int(d.get("pending_target", -1), -1)
 	pending_kind = str(d.get("pending_kind", ""))
 	pending_wake = _as_bool(d.get("pending_wake", false))

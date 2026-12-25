@@ -20,6 +20,7 @@ static func vc_material() -> StandardMaterial3D:
 	if _vc_mat == null:
 		_vc_mat = StandardMaterial3D.new()
 		_vc_mat.vertex_color_use_as_albedo = true
+		_vc_mat.vertex_color_is_srgb = true
 		_vc_mat.roughness = 0.94
 		_vc_mat.metallic_specular = 0.12
 		_vc_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -44,6 +45,27 @@ static func mat(color: Color, roughness: float = 0.9, metallic: float = 0.0, emi
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_mat_cache[key] = m
 	return m
+
+static var models: Dictionary = {}
+
+static func model(parent: Node, id: String, pos: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	if not models.has(id):
+		var scene: PackedScene = load("res://game/art/"+id+".glb")
+		var temp := scene.instantiate()
+		var source: MeshInstance3D = temp.find_children("*","MeshInstance3D")[0]
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.roughness = .75
+		source.mesh.surface_set_material(0,mat)
+		models[id] = source.mesh
+		temp.free()
+	var instance := MeshInstance3D.new()
+	instance.mesh = models[id]
+	instance.position = pos
+	instance.visibility_range_end = 84.
+	parent.add_child(instance)
+	return instance
 
 ## Collision box on the world layer.
 static func collider(parent: Node, pos: Vector3, size: Vector3, rot_y: float = 0.0, name: String = "Col") -> StaticBody3D:
@@ -102,6 +124,7 @@ class MB:
 
 	func _init() -> void:
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_uv(Vector2.ZERO)
 
 	func set_xf(origin: Vector3, rot_y: float = 0.0) -> void:
 		xf = Transform3D(Basis(Vector3.UP, rot_y), origin)
@@ -300,20 +323,18 @@ class MB:
 			var b := Vector3(p0.x, y, p0.z) + side
 			var c := Vector3(p1.x, y, p1.z) + side
 			var e := Vector3(p1.x, y, p1.z) - side
-			var cc := color
-			if color_alt.r >= 0.0 and i % 2 == 1:
-				cc = color_alt
-			quad(a, b, c, e, cc, Vector3.UP)
-			# round joint patch
-			if i > 0:
-				var jp := Vector3(p0.x, y + 0.001, p0.z)
-				var s2 := side * 0.98
-				quad(jp - s2 - d.normalized() * 0.05, jp + s2 - d.normalized() * 0.05, jp + s2 + d.normalized() * 0.05, jp - s2 + d.normalized() * 0.05, cc, Vector3.UP)
+			for pair in [[a,0.0],[b,1.0],[c,1.0],[a,0.0],[c,1.0],[e,0.0]]:
+				st.set_normal(Vector3.UP)
+				st.set_color(color)
+				st.set_uv(Vector2(pair[1],0.0))
+				st.add_vertex(pair[0])
+			count += 2
 
 	func commit(parent: Node, mesh_name: String = "Mesh", material: Material = null, cast_shadow: bool = true) -> MeshInstance3D:
 		var mi := MeshInstance3D.new()
 		mi.name = mesh_name
 		if count == 0:
+			parent.add_child(mi)
 			return mi
 		var mesh := st.commit()
 		mi.mesh = mesh

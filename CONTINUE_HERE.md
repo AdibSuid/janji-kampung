@@ -1,5 +1,7 @@
 # Resume Janji Kampung
 
+> For the current work see UPGRADE_CONTINUE.md in the project root and docs/UPGRADE_PROGRESS.md. The previous milestones below are historical. Keep all builds local.
+
 **Checkpoint:** Version 1.0 implemented and verified on desktop (headless + windowed, Godot 4.7.2). Android debug APK exported, signed and verified. On-device Android testing is the only unfinished verification step (blocked: no device attached).
 
 ## Where things are

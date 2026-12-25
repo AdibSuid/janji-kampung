@@ -24,9 +24,6 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
 
-func panel_mouse_ignore_children() -> void:
-	pass
-
 func apply_settings(settings: Dictionary) -> void:
 	var ts := float(settings.get("text_size", 1.0))
 	if panel == null:
@@ -45,12 +42,12 @@ func apply_safe() -> void:
 func setup_ui(text_scale_val: float, safe_bottom: float) -> void:
 	text_scale = text_scale_val
 	panel = UK.panel(Color(0.07, 0.11, 0.105, 0.94), 20, 2, Color(0.878, 0.647, 0.149, 0.55), 18, true)
-	panel.anchor_left = 0.5
-	panel.anchor_right = 0.5
+	panel.anchor_left = 1.0
+	panel.anchor_right = 1.0
 	panel.anchor_top = 1.0
 	panel.anchor_bottom = 1.0
-	panel.offset_left = -520
-	panel.offset_right = 520
+	panel.offset_left = -810
+	panel.offset_right = -75
 	panel.offset_top = -safe_bottom - 16
 	panel.offset_bottom = -safe_bottom - 16
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -71,12 +68,9 @@ func setup_ui(text_scale_val: float, safe_bottom: float) -> void:
 	var grow := Control.new()
 	grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(grow)
-	var jam := UK.label("Jam dijeda", 16, Color(0.85, 0.82, 0.72, 0.8))
-	jam.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	top.add_child(jam)
 	text_label = UK.label("", int(26 * text_scale), UK.CREAM)
 	text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	text_label.custom_minimum_size = Vector2(980, 0)
+	text_label.custom_minimum_size = Vector2(666, 0)
 	vb.add_child(text_label)
 	choices_box = VBoxContainer.new()
 	choices_box.add_theme_constant_override("separation", 8)

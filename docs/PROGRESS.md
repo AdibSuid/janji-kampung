@@ -1,5 +1,7 @@
 # Janji Kampung · Build checklist
 
+> For the current work see UPGRADE_CONTINUE.md in the project root and docs/UPGRADE_PROGRESS.md. The previous milestones below are historical. Keep all builds local.
+
 **Current state** · Version 1.0 implemented (milestones R0, A1–A4, B1–B8). Verified on desktop (headless + windowed); Android debug APK exported, signed and signature-verified; **on-device Android testing is outstanding** (no device attached). C is future scope and not started.
 
 | ID | Playable or testable result | Status | Evidence |

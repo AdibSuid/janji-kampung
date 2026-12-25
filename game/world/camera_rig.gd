@@ -22,7 +22,7 @@ var min_dist: float = 4.0
 var max_dist: float = 9.5
 
 func _ready() -> void:
-	fov = 62.0
+	fov = 53.0
 	near = 0.22
 	far = 380.0
 	current = true
@@ -46,7 +46,7 @@ func zoom(amount: float) -> void:
 
 func snap_behind(target_pos: Vector3, target_yaw: float) -> void:
 	yaw = target_yaw
-	pitch = 0.30
+	pitch = 0.188
 	_initialised = false
 	_cur_pivot = target_pos + Vector3(0, 1.5, 0)
 
@@ -55,21 +55,22 @@ func add_shake(amount: float) -> void:
 		_shake = maxf(_shake, amount)
 
 func update_camera(delta: float, target_pos: Vector3, target_yaw: float, moving: bool) -> void:
-	var pivot := target_pos + Vector3(0, 1.5, 0)
+	var pivot := target_pos + Vector3(0, 1.22, 0)
 	if follow_assist and moving:
 		yaw = lerp_angle(yaw, target_yaw, clampf(delta * 1.6, 0.0, 1.0))
 	var cp := cos(pitch)
 	var dir := Vector3(sin(yaw) * cp, sin(pitch), cos(yaw) * cp)
 	var desired_dist := distance
+	fov = lerpf(fov,53.0 if not moving or reduced_motion else 56.0,1.-exp(-delta*4.))
 	var space := get_world_3d().direct_space_state
 	if space != null:
 		var from := pivot
 		var to := pivot + dir * distance
-		var q := PhysicsRayQueryParameters3D.create(from, to, 1)
+		var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 16)
 		var hit := space.intersect_ray(q)
 		if not hit.is_empty():
 			var hd: float = from.distance_to(hit["position"])
-			desired_dist = clampf(hd - 0.3, 1.1, distance)
+			desired_dist = clampf(hd - 0.35, .53, distance)
 	if not _initialised:
 		_cur_dist = desired_dist
 		_cur_pivot = pivot
@@ -91,3 +92,17 @@ func update_camera(delta: float, target_pos: Vector3, target_yaw: float, moving:
 		cam_pos += Vector3(sin(Time.get_ticks_msec() * 0.07), cos(Time.get_ticks_msec() * 0.09), 0.0) * _shake * 0.18
 	global_position = cam_pos
 	look_at(_cur_pivot + Vector3(0, 0.1, 0), Vector3.UP)
+
+func conversation(person: Node3D, observer: Vector3) -> void:
+	var focus := person.global_position+Vector3.UP*1.33*person.scale.y
+	var d := (observer-person.global_position).slide(Vector3.UP).normalized()
+	if d.is_zero_approx(): d = Vector3.BACK
+	d = d.rotated(Vector3.UP,.28)
+	var right := Vector3.UP.cross(d)
+	var eye := focus + d*1.53 + right*.66 + Vector3.UP*.11
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(focus,eye,1))
+	if not hit.is_empty():
+		eye = focus.lerp(hit.position,.83)
+	fov = 48.
+	global_position = eye
+	look_at(focus + right*.61,Vector3.UP)

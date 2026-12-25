@@ -55,7 +55,8 @@ func _decode(text: String, scratch: GameState = null) -> Dictionary:
 	var e: Dictionary = env
 	if str(e.get("format", "")) != FORMAT:
 		return {"ok": false, "error": "format"}
-	if int(e.get("version", -1)) != int(GameState.SAVE_VERSION):
+	var version := int(e.get("version", -1))
+	if version not in [1, GameState.SAVE_VERSION]:
 		return {"ok": false, "error": "version"}
 	var payload_json := str(e.get("payload_json", ""))
 	if payload_json == "":
@@ -67,6 +68,14 @@ func _decode(text: String, scratch: GameState = null) -> Dictionary:
 	if pj.parse(payload_json) != OK or not (pj.data is Dictionary):
 		return {"ok": false, "error": "payload"}
 	var payload: Dictionary = pj.data
+	if int(payload.get("version", -1)) != version:
+		return {"ok": false, "error": "version"}
+	# Only migrate after verifying the original byte string. The next successful
+	# save keeps the unchanged v1 envelope as the rollback copy.
+	if version == 1:
+		payload["clock_fraction"] = 0.0
+		payload["rng_seed"] = str(int(payload.get("rng_seed", GameState.DEFAULT_SEED)))
+		payload["version"] = GameState.SAVE_VERSION
 	var probe: GameState = scratch if scratch != null else GameState.new()
 	if not probe.from_dict(payload):
 		return {"ok": false, "error": "invalid"}
@@ -127,6 +136,8 @@ func load_state(gs: GameState) -> Dictionary:
 		if bool(r["ok"]):
 			return {"ok": true, "source": "slot", "error": ""}
 		last_error = "slot_" + str(r["error"])
+		if r["error"] == "version":
+			return {"ok": false, "source": "none", "error": last_error}
 	var bak_text := _read_text(backup_path)
 	if bak_text != "":
 		var r2 := _decode(bak_text, gs)
@@ -149,10 +160,13 @@ func peek() -> Dictionary:
 		var text := main_text if src == "slot" else _read_text(backup_path)
 		if text == "":
 			continue
-		var r := _decode(text)
+		var preview := GameState.new()
+		var r := _decode(text,preview)
+		if r["error"] == "version":
+			break
 		if bool(r["ok"]):
 			var p: Dictionary = r["payload"]
-			return {"exists": true, "valid": true, "source": src, "day": int(p.get("day", 1)), "minute": int(p.get("minute", 420))}
+			return {"exists": true, "valid": true, "source": src, "settings":preview.settings, "day": int(p.get("day", 1)), "minute": int(p.get("minute", 420))}
 	var exists := main_text != "" or FileAccess.file_exists(backup_path)
 	return {"exists": exists, "valid": false, "source": "", "day": 1, "minute": 420}
 

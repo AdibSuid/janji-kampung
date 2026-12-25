@@ -1,0 +1,13 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Metal 4.0 - Forward Mobile - Using Device #0: Apple - Apple M5 Pro (Apple9)
+
+[perf] d1_overcast_home       avg  692.0 fps  worst frame  12.5 ms  draws  180  prims  114920  objects  305
+[perf] d4_rain_village_centre avg  661.3 fps  worst frame  10.1 ms  draws  111  prims   98096  objects  165
+[perf] d11_heavy_rain_titi    avg  661.9 fps  worst frame   3.7 ms  draws   87  prims  133727  objects  147
+[perf] d2_bendang_harvest     avg  610.7 fps  worst frame   3.9 ms  draws  126  prims  109989  objects  278
+[perf] d21_kenduri_pekan      avg  667.7 fps  worst frame  10.0 ms  draws  159  prims  103161  objects  342
+[perf] d21_pasar_kenduri_eve  avg  625.6 fps  worst frame   3.8 ms  draws  159  prims  106544  objects  295
+[perf] renderer=mobile adapter=Apple M5 Pro (Apple9) window=(1280, 720)
+WARNING: 7 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)
+ERROR: 1 RID allocations of type 'N17RendererSceneCull8InstanceE' were leaked at exit.

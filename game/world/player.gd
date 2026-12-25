@@ -31,10 +31,7 @@ func _ready() -> void:
 	human = Human.new()
 	human.name = "MatHuman"
 	add_child(human)
-	human.build({
-		"shirt": 0x2f8c84, "pants": 0x2c3a52, "skin": 0xb07a52, "headwear": "cap", "hat": 0x1f2a33,
-		"bag": true, "bag_color": 0xf2c14e, "height": 1.04, "width": 0.98, "shoes": 0x24211e,
-	})
+	human.build("mat",1.0,1.0)
 
 func set_move(world_dir: Vector3, speed: float) -> void:
 	if riding != "" or not control_enabled:
@@ -95,7 +92,7 @@ func _physics_process(delta: float) -> void:
 
 func animate(delta: float) -> void:
 	if riding != "":
-		human.animate(delta, 0.0, "ride")
+		human.animate(delta, current_speed, riding)
 		return
 	var m := pose_override
 	if m == "":

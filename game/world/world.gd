@@ -44,13 +44,17 @@ const STREAM_BRIDGE_Z0 := 144.0
 const STREAM_BRIDGE_Z1 := 149.0
 
 # ---------------------------------------------------------------- node refs
+var lanterns: Array[OmniLight3D] = []
 var env: WorldEnvironment
 var env_res: Environment
-var sky_mat: ProceduralSkyMaterial
+var landscape := preload("res://game/world/landscape.gd").new()
 var sun: DirectionalLight3D
 var world_root: Node3D
 var rain: CPUParticles3D
 var water_meshes: Array = []
+const StreetLife = preload("res://game/world/street_life.gd")
+var street := StreetLife.new()
+var economy := false
 var puddles: Node3D
 var field_meshes: Dictionary = {}       # field -> MultiMeshInstance3D
 var field_stage_cache: Dictionary = {}
@@ -89,6 +93,7 @@ func _ready() -> void:
 	world_root = Node3D.new()
 	world_root.name = "World"
 	add_child(world_root)
+	landscape.root = world_root
 	_build_ground_and_roads()
 	_build_water()
 	_build_home()
@@ -99,26 +104,31 @@ func _ready() -> void:
 	_build_bendang()
 	_build_groves()
 	_build_pekan()
+	street.build(world_root,pasar_root,kenduri_root)
 	_build_poles_and_borders()
-	_build_decor_scatter()
+	landscape.populate(self)
+	for pos: Vector3 in [Vector3(-130,2.8,-3.8),Vector3(12,2.52,-1.65),Vector3(27,2.4,5.4),Vector3(111,2.8,-2),Vector3(128,3.9,295),Vector3(128,3.4,323)]:
+		var glow := OmniLight3D.new()
+		glow.position = pos
+		glow.light_color = Color("ffb55b")
+		glow.omni_range = 9.5
+		glow.light_energy = 5.1
+		glow.distance_fade_enabled = true
+		glow.distance_fade_begin = 32.
+		glow.visible = false
+		lanterns.append(glow)
+		add_child(glow)
 	_build_water_anim()
 	_build_effects()
 	_build_npcs()
 	_build_ripples()
-	_build_dynamic_props()
 
 # ================================================================ environment
 func _build_environment() -> void:
 	env_res = Environment.new()
-	sky_mat = ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.34, 0.52, 0.66)
-	sky_mat.sky_horizon_color = Color(0.78, 0.83, 0.82)
-	sky_mat.ground_bottom_color = Color(0.24, 0.30, 0.26)
-	sky_mat.ground_horizon_color = Color(0.66, 0.72, 0.70)
-	sky_mat.sky_curve = 0.2
-	sky_mat.sun_angle_max = 12.0
 	var sky := Sky.new()
-	sky.sky_material = sky_mat
+	sky.sky_material = landscape.sky
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
 	env_res.background_mode = Environment.BG_SKY
 	env_res.sky = sky
 	env_res.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -130,7 +140,7 @@ func _build_environment() -> void:
 	env_res.fog_enabled = true
 	env_res.fog_light_color = Color(0.72, 0.78, 0.78)
 	env_res.fog_density = 0.0012
-	env_res.fog_sky_affect = 0.25
+	env_res.fog_sky_affect = 0.06
 	env_res.glow_enabled = false
 	env_res.adjustment_enabled = true
 	env_res.adjustment_saturation = 1.12
@@ -143,10 +153,10 @@ func _build_environment() -> void:
 	sun.light_energy = 1.0
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 70.0
+	sun.directional_shadow_max_distance = 42.0
 	sun.directional_shadow_blend_splits = true
 	sun.shadow_bias = 0.06
-	sun.shadow_normal_bias = 1.6
+	sun.shadow_normal_bias = 0.67
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	add_child(sun)
 
@@ -162,6 +172,14 @@ func _polyline_dist(x: float, z: float, pts: Array) -> float:
 		if d < best:
 			best = d
 	return best
+
+func on_dirt(p: Vector3) -> bool:
+	if p.z > -5.0:
+		return false
+	for path: Array in [PATH_RUBBER, PATH_RUBBER_FRUIT, PATH_FRUIT_SAWIT]:
+		if _polyline_dist(p.x, p.z, path) < 1.65:
+			return true
+	return false
 
 func _polyline_to_v3(pts: Array, y: float) -> Array:
 	var out: Array = []
@@ -202,9 +220,7 @@ func _build_ground_and_roads() -> void:
 		[PATH_SURAU, 1.4], [PATH_BENDANG, 1.5], [PATH_BATAS, 1.0], [PATH_TAKRAW, 1.4],
 		[PATH_RUBBER, 1.6], [PATH_RUBBER_FRUIT, 1.5], [PATH_FRUIT_SAWIT, 1.4],
 	]
-	plot_rects = [
-		Vector4(-152, 20, -120, 60),         # placeholder
-	]
+	plot_rects = []
 	# Ground: big grass plane with a few tonal zones merged into one mesh.
 	var g := MK.MB.new()
 	var grass := MK.col(0x5f8f43)
@@ -213,12 +229,6 @@ func _build_ground_and_roads() -> void:
 	var earth := MK.col(0x8f7a58)
 	# base plate
 	g.plane(Vector3(0, -0.04, 95), Vector2(360, 560), grass)
-	# tonal zone patches
-	g.plane(Vector3(-80, 0.0, -128), Vector2(190, 90), grass_dark)
-	g.plane(Vector3(60, 0.0, -128), Vector2(170, 90), grass_dark)
-	g.plane(Vector3(-85, 0.0, 160), Vector2(150, 70), MK.col(0x7b8a4a))
-	g.plane(Vector3(40, 0.0, 150), Vector2(120, 80), grass_light)
-	g.plane(Vector3(60, 0.0, 100), Vector2(90, 46), MK.col(0x6f9848))
 	# Home yard earth
 	g.plane(Vector3(-132, 0.012, -5), Vector2(30, 22), earth)
 	# Kedai/warung centre yard
@@ -236,13 +246,13 @@ func _build_ground_and_roads() -> void:
 	# Takraw court area handled in _build_takraw
 	# Pekan ground
 	g.plane(Vector3(128, 0.012, 296), Vector2(46, 116), MK.col(0xa9a596))
-	g.commit(world_root, "Ground")
+	g.commit(world_root, "Ground",landscape.ground,false)
 
 	# Roads
 	var r := MK.MB.new()
-	var dirt := MK.col(0xb59a78)
+	var dirt := MK.col(0xa58462)
 	var dirt_alt := MK.col(0xab9070)
-	var dirt_dark := MK.col(0x9c8262)
+	var dirt_dark := MK.col(0xa78662)
 	var pekan_tar := MK.col(0x6e6e6c)
 	r.ribbon(_polyline_to_v3(ROAD_MAIN, 0.03), 5.0, dirt, 0.03, dirt_alt)
 	r.ribbon(_polyline_to_v3(ROAD_SOUTH, 0.03), 4.6, dirt_dark, 0.03, dirt_alt)
@@ -264,7 +274,7 @@ func _build_ground_and_roads() -> void:
 	# pekan five-foot walkway strips
 	r.plane(Vector3(118.5, 0.045, 296), Vector2(4.0, 112), MK.col(0xbdb7a5))
 	r.plane(Vector3(137.5, 0.045, 296), Vector2(4.0, 112), MK.col(0xbdb7a5))
-	r.commit(world_root, "Roads")
+	r.commit(world_root, "Roads",landscape.road,false)
 
 	# Static ground collision: flat plane covering the map.
 	MK.collider(world_root, Vector3(0, -1.0, 95), Vector3(900, 2.0, 900), 0.0, "GroundCol")
@@ -282,19 +292,21 @@ uniform vec4 deep : source_color = vec4(0.16, 0.40, 0.44, 1.0);
 uniform vec4 foam : source_color = vec4(0.86, 0.94, 0.90, 1.0);
 uniform vec4 muddy : source_color = vec4(0.52, 0.55, 0.38, 1.0);
 uniform float high = 0.0;
+uniform sampler2D waves : repeat_enable, filter_linear_mipmap;
 varying vec3 wpos;
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	VERTEX.y += sin(TIME * 1.7 + wpos.x * 1.3 + wpos.z * 1.9) * 0.012;
 }
 void fragment() {
-	float r = sin(wpos.x * 1.7 + TIME * 1.6) * sin(wpos.z * 2.3 - TIME * 1.2);
-	float r2 = sin((wpos.x + wpos.z) * 3.1 + TIME * 2.6);
-	float ripple = smoothstep(0.55, 0.95, r * 0.5 + 0.5) * 0.50 + smoothstep(0.82, 0.99, r2 * 0.5 + 0.5) * 0.30;
-	vec3 base = mix(deep.rgb, shallow.rgb, 0.5 + 0.35 * sin(wpos.x * 0.31 + wpos.z * 0.23 + TIME * 0.45));
-	base = mix(base, muddy.rgb, high * 0.55);
-	vec3 c = mix(base, foam.rgb, ripple * mix(0.45, 0.7, high));
-	ALBEDO = c;
+	vec2 flow=wpos.xz*vec2(.034,.13);
+	float wave=texture(waves,flow+TIME*vec2(.013,.032)).r;
+	float fine=texture(waves,flow.yx*1.6-TIME*.016).r;
+	float glint=smoothstep(.71,.78,wave*.6+fine*.4);
+	vec3 base=mix(deep.rgb,shallow.rgb,wave*.58+fine*.26);
+	base=mix(base,muddy.rgb,high*.48);
+	ALBEDO=mix(base,foam.rgb,glint*.57);
+	NORMAL=normalize(NORMAL+vec3((wave-.5)*.14,0.,(fine-.5)*.12));
 	ROUGHNESS = 0.16;
 	METALLIC = 0.05;
 	SPECULAR = 0.65;
@@ -302,6 +314,7 @@ void fragment() {
 """
 	water_mat = ShaderMaterial.new()
 	water_mat.shader = sh
+	water_mat.set_shader_parameter("waves",landscape.sky.get_shader_parameter("vapour"))
 	return water_mat
 
 func _water_quad(mesh_name: String, center: Vector3, size: Vector2, y: float) -> MeshInstance3D:
@@ -475,89 +488,32 @@ func _sign(text: String, pos: Vector3, rot_y: float = 0.0, size: int = 56, color
 func _build_home() -> void:
 	plot_rects.append(Vector4(-150, -22, -118, 8))
 	var mb := MK.MB.new()
-	var wall := MK.col(0xd9c7a3)
-	var wall_d := MK.col(0xbfa87e)
-	var trim := MK.col(0x2f7d74)
-	var roof := MK.col(0xe0a526)
-	var roof_d := MK.col(0xc98e1c)
-	var wood := MK.col(0x7a5a3c)
-	var wood_d := MK.col(0x5f4630)
-	var conc := MK.col(0xb7b0a0)
-	var cx := -136.5
-	var cz := -9.5
-	var w := 11.0
-	var d := 8.4
-	var floor_y := 0.55
-	# plinth + stilts
-	mb.box(Vector3(cx, floor_y * 0.5, cz), Vector3(w + 0.6, floor_y, d + 0.6), conc, 0.0, MK.col(0xc4bdac))
-	for sx in [-5.2, -1.8, 1.8, 5.2]:
-		for sz in [-4.0, 4.0]:
-			mb.box(Vector3(cx + sx, 0.28, cz + sz), Vector3(0.24, 0.56, 0.24), wood)
-	# walls
-	mb.box(Vector3(cx, floor_y + 1.35, cz), Vector3(w, 2.7, d), wall, 0.0, MK.shade(wall, 0.04))
-	# dark timber lower band
-	mb.box(Vector3(cx, floor_y + 0.35, cz), Vector3(w + 0.08, 0.7, d + 0.08), wall_d)
-	# corner posts
-	for sx in [-w * 0.5, w * 0.5]:
-		for sz in [-d * 0.5, d * 0.5]:
-			mb.box(Vector3(cx + sx, floor_y + 1.35, cz + sz), Vector3(0.22, 2.75, 0.22), trim)
-	# big curry-yellow gable roof (ridge along X) — the landmark seen from the kampung
-	mb.gable(Vector3(cx, floor_y + 2.7, cz), Vector3(w + 2.4, 2.7, d + 2.8), roof, 0.0, wall_d, 0.12)
-	mb.box(Vector3(cx, floor_y + 5.44, cz), Vector3(w + 2.6, 0.16, 0.3), roof_d)
-	# roof finial (tunjuk langit)
-	mb.box(Vector3(cx - w * 0.5 - 0.9, floor_y + 5.6, cz), Vector3(0.16, 0.9, 0.16), roof_d)
-	mb.box(Vector3(cx + w * 0.5 + 0.9, floor_y + 5.6, cz), Vector3(0.16, 0.9, 0.16), roof_d)
-	# front (east face at x = cx + w/2 = -131): door + windows + steps
-	var fx := cx + w * 0.5
-	mb.box(Vector3(fx + 0.05, floor_y + 1.05, cz + 0.4), Vector3(0.12, 2.05, 1.15), trim)
-	mb.box(Vector3(fx + 0.09, floor_y + 1.05, cz + 0.4), Vector3(0.08, 1.85, 0.95), MK.col(0x5a7f78))
-	mb.box(Vector3(fx + 0.16, floor_y + 1.0, cz + 0.78), Vector3(0.08, 0.12, 0.08), MK.col(0xe0a526))
-	_window(mb, Vector3(fx + 0.03, floor_y + 1.5, cz - 2.3), 1.3, 1.2, "E", trim, MK.col(0x4c6f74))
-	_window(mb, Vector3(fx + 0.03, floor_y + 1.5, cz + 3.0), 1.1, 1.2, "E", trim, MK.col(0x4c6f74))
-	# side (south face, z = cz + d/2 = -5.3)
-	_window(mb, Vector3(cx - 2.6, floor_y + 1.5, cz + d * 0.5 + 0.03), 1.4, 1.2, "S", trim, MK.col(0x4c6f74))
-	_window(mb, Vector3(cx + 2.2, floor_y + 1.5, cz + d * 0.5 + 0.03), 1.4, 1.2, "S", trim, MK.col(0x4c6f74))
-	# porch deck (low tiled plinth) in front of the door, with steps
-	var porch_c := Vector3(-128.2, 0.05, -3.3)
-	mb.box(porch_c, Vector3(6.4, 0.12, 3.6), MK.col(0xc9c0ad), 0.0, MK.col(0xd8cfbb))
-	mb.box(Vector3(-124.9, 0.03, -3.0), Vector3(0.8, 0.06, 2.2), MK.col(0xb7b0a0))
-	# porch roof (teal awning) on posts
-	for pz in [-4.7, -1.7]:
-		mb.box(Vector3(-125.4, 1.15, pz), Vector3(0.16, 2.3, 0.16), trim)
-	mb.gable(Vector3(-127.6, 2.55, -3.9), Vector3(0.85, 0.55, 3.0), trim, 0.0, trim)
-	# porch bench + potted plants
-	mb.box(Vector3(-129.9, 0.42, -2.6), Vector3(1.6, 0.1, 0.42), wood)
-	mb.box(Vector3(-129.9, 0.2, -2.42), Vector3(1.4, 0.36, 0.08), wood_d)
-	mb.box(Vector3(-129.9, 0.2, -2.8), Vector3(1.4, 0.36, 0.08), wood_d)
-	# water tank behind
-	mb.cyl(Vector3(-140.5, 0.0, -15.2), 0.85, 0.85, 1.5, 10, MK.col(0x3f7fa8), 0.0, true, MK.col(0x5b9cc4))
-	mb.box(Vector3(-140.5, 0.25, -15.2), Vector3(1.9, 0.5, 1.9), MK.col(0x8f8b80))
-	# clothesline (laundry moving gently static) between two posts near the yard
-	mb.box(Vector3(-122.5, 0.9, -8.6), Vector3(0.1, 1.8, 0.1), wood)
-	mb.box(Vector3(-116.5, 0.9, -8.6), Vector3(0.1, 1.8, 0.1), wood)
-	mb.beam(Vector3(-122.6, 1.74, -8.6), Vector3(-116.4, 1.74, -8.6), 0.025, MK.col(0x4a4038))
-	var cloths := [MK.col(0xb83a2e), MK.col(0xf2c14e), MK.col(0x3e8e86), MK.col(0xe9e2cf)]
-	for i in range(4):
-		mb.box(Vector3(-121.6 + i * 1.35, 1.38, -8.6), Vector3(0.85, 0.72 + (i % 2) * 0.12, 0.04), cloths[i])
-	# mailbox & fence bits
-	mb.box(Vector3(-120.9, 0.55, 2.7), Vector3(0.12, 1.1, 0.12), wood)
-	mb.box(Vector3(-120.9, 1.14, 2.7), Vector3(0.36, 0.26, 0.44), MK.col(0xb83a2e))
-	# coconut palm + banana cluster beside the house for the skyline
-	mb.cyl(Vector3(-144.5, 0, -3.5), 0.26, 0.16, 6.4, 7, MK.col(0x8a6e4c))
-	for a in range(7):
-		var ang := float(a) * TAU / 7.0
-		var tip := Vector3(-144.5 + cos(ang) * 3.2, 5.4, -3.5 + sin(ang) * 3.2)
-		mb.beam(Vector3(-144.5, 6.35, -3.5), tip, 0.3, MK.col(0x4f8a3e), 0.08)
-	mb.commit(world_root, "RumahMat")
-	MK.collider(world_root, Vector3(cx, 2.2, cz), Vector3(w + 0.4, 3.4, d + 0.4), 0.0, "RumahMatCol")
-	MK.collider(world_root, Vector3(-144.5, 1.5, -3.5), Vector3(0.7, 3.0, 0.7), 0.0, "PokokKelapaCol")
-	# a second, lower house next door (neighbour silhouette) further west
-	mb = MK.MB.new()
-	mb.box(Vector3(-153, 0.3, 6), Vector3(7.5, 0.6, 9), conc)
-	mb.box(Vector3(-153, 1.9, 6), Vector3(7.5, 2.6, 9), MK.col(0xc9d2c0))
-	mb.gable(Vector3(-153, 3.2, 6), Vector3(9.4, 2.1, 10.6), MK.col(0x3e8e86), 0.0, wall_d)
-	MK.collider(world_root, Vector3(-153, 1.8, 6), Vector3(7.8, 3.2, 9.3), 0.0, "JiranCol")
-	mb.commit(world_root, "RumahJiran")
+	landscape.house(Vector3(-131.2,0,-10.2),-.07,0,1.14)
+	landscape.house(Vector3(-153,0,10.8),PI+.19,1)
+	# Batik and towels drying between the rain barrel and the banana clump.
+	var wood := MK.col(0x6e4831)
+	for x in [-121.8,-117.2]:
+		mb.beam(Vector3(x,0,-8), Vector3(x,2.23,-8), .073,wood)
+	mb.beam(Vector3(-121.8,2.11,-8),Vector3(-117.2,2.11,-8),.014,wood)
+	for j in 5:
+		var p := Vector3(-121.5+.81*j,2.11,-8)
+		var tint := MK.col([0xda8147,0x4f9895,0xf4dfbf,0x8a4046,0x4f718d][j])
+		for k in 5:
+			var a := p+Vector3(k*.137,0,sin(k*2.1)*.045)
+			var b := p+Vector3((k+1)*.137,0,sin((k+1)*2.1)*.045)
+			var down := Vector3(0,-1.05+j*.08,.16)
+			mb.quad(a,b,b+down,a+down,tint)
+			mb.quad(a+down*.82+Vector3.BACK*.01,b+down*.82+Vector3.BACK*.01,b+down*.9+Vector3.BACK*.01,a+down*.9+Vector3.BACK*.01,MK.col(0xfde4b2))
+	for x in [-135.3,-127.5,-126.8]:
+		mb.cyl(Vector3(x,0,-3.4),.21,.33,.48,11,MK.col(0xb45532))
+		for j in 9:
+			var p := Vector3(x,.42,-3.4)
+			var d := Vector3(cos(j*2.4),0,sin(j*2.4))
+			var side := d.cross(Vector3.UP)*.12
+			var mid := p+d*.26+Vector3.UP*.45
+			mb.quad(p,mid-side,mid+d*.3+Vector3.UP*.19,mid+side,MK.col(0x60913c))
+			if j%2==0: mb.sphere(mid+Vector3.UP*.19,.084,5,3,MK.col(0xd75234))
+	mb.commit(world_root,"HalamanTimah")
 
 # ================================================================ kedai and warung
 func _build_kedai_and_warung() -> void:
@@ -585,23 +541,40 @@ func _build_kedai_and_warung() -> void:
 	# door + windows
 	mb.box(Vector3(5.2, 1.35, fz + 0.04), Vector3(1.2, 2.3, 0.1), trim)
 	mb.box(Vector3(5.2, 1.3, fz + 0.08), Vector3(1.0, 2.0, 0.08), MK.col(0x415f5c))
-	for wx in [9.5, 13.5, 17.5]:
+	for wx in [7.5, 18.8]:
 		_window(mb, Vector3(wx, 1.75, fz + 0.03), 1.9, 1.3, "S", trim, MK.col(0x4c6f74))
 	# shop open counter (front right) with shelves and goods visible
 	mb.box(Vector3(13.2, 0.62, fz + 0.75), Vector3(7.6, 1.05, 0.85), MK.col(0x9a7a52), 0.0, MK.col(0xb08c60))
 	mb.box(Vector3(13.2, 1.2, fz + 0.75), Vector3(7.9, 0.1, 1.0), wood)
-	# goods on the counter: jars, tins, fruit crate
-	var goods := [MK.col(0xb83a2e), MK.col(0xe0a526), MK.col(0x3e8e86), MK.col(0xd9c08a), MK.col(0x7b4b8f)]
-	for i in range(9):
-		mb.cyl(Vector3(9.9 + i * 0.8, 1.25, fz + 0.7), 0.15, 0.13, 0.28 + (i % 3) * 0.08, 6, goods[i % goods.size()])
-	# hanging goods strip (sachets) under awning
-	for i in range(12):
-		mb.box(Vector3(4.2 + i * 1.5, 2.35, fz + 1.0), Vector3(0.32, 0.42, 0.04), goods[(i * 2) % goods.size()])
+	var goods := [MK.col(0xb83a2e), MK.col(0xe0a526), MK.col(0x3e8e86), MK.col(0xd9c08a), MK.col(0x54769a)]
+	mb.box(Vector3(13.2,1.73,fz+.1),Vector3(7.8,2.45,.15),MK.col(0x382d26))
+	for shelf in 3:
+		var y := 1.21+shelf*.48
+		mb.box(Vector3(13.2,y,fz+.32),Vector3(7.78,.066,.45),wood)
+		for i in 29:
+			var p := Vector3(9.68+.25*i,y+.034,fz+.32)
+			var c: Color = goods[(i/3+shelf*2)%5]
+			mb.cyl(p,.104,.1,.32,7,c)
+			mb.cyl(p+Vector3.UP*.12,.108,.108,.072,7,MK.col(0xffedc2))
+	for j in 4:
+		for i in 6:
+			var p := Vector3(7.85+j*2.93+i*.153,2.87,fz+2.1)
+			mb.beam(p,p-Vector3.UP*.8,.012,wood)
+			for k in 3:
+				var a := p-Vector3.UP*(k*.233)
+				mb.quad(a,a+Vector3.RIGHT*.14,a+Vector3(.14,-.21,.04),a+Vector3(0,-.21,.04),goods[(i/2+j)%5])
+	for i in 34:
+		var x := 2.8+i*.54
+		var p := Vector3(x,2.8,-.82)
+		var c: Color = MK.col(0xf7ce8d) if i%2==0 else MK.col(0x9f3830)
+		mb.quad(p+Vector3(0,.45,-1.24),p+Vector3(.545,.45,-1.24),p+Vector3(.545,0,0),p,c)
+		mb.quad(p,p+Vector3(.545,0,0),p+Vector3(.49,-.18,0),p+Vector3(.05,-.18,0),c)
+		mb.tri(p+Vector3(.05,-.18,0),p+Vector3(.49,-.18,0),p+Vector3(.27,-.24,0),c)
 	# awning roof in front (corrugated, teal edge) from z=fz to fz+2.6
 	mb.box(Vector3(cx, 2.95, fz + 1.35), Vector3(w + 0.4, 0.1, 2.9), roof_d, 0.0, MK.col(0x8fa5b3))
 	mb.box(Vector3(cx, 2.88, fz + 2.8), Vector3(w + 0.6, 0.22, 0.14), trim)
-	for px in [-1.8, 1.8]:
-		mb.box(Vector3(cx + px, 1.68, fz + 2.65), Vector3(0.14, 2.4, 0.14), trim)
+	for px in [-8.76,-4.7, 5.45,8.76]:
+		mb.box(Vector3(cx + px, 1.44, fz + 2.65), Vector3(0.14, 2.88, 0.14), trim)
 	# bench in front
 	mb.box(Vector3(21.4, 0.42, fz + 1.9), Vector3(1.8, 0.1, 0.45), wood)
 	mb.box(Vector3(20.8, 0.2, fz + 1.9), Vector3(0.12, 0.4, 0.42), wood)
@@ -617,8 +590,8 @@ func _build_kedai_and_warung() -> void:
 	mb.commit(world_root, "Kedai")
 	MK.collider(world_root, Vector3(cx, 1.8, cz), Vector3(w + 0.5, 3.4, d + 0.5), 0.0, "KedaiCol")
 	MK.collider(world_root, Vector3(13.2, 0.7, fz + 0.75), Vector3(7.8, 1.3, 1.0), 0.0, "KedaiCounterCol")
-	_sign("KEDAI RUNCIT", Vector3(cx, 3.55, fz + 1.7), 0.0, 72, Color(0.99, 0.95, 0.82), 0.0085)
-	_sign("PAK DIN", Vector3(cx, 2.35, fz + 1.15), 0.0, 40, Color(0.99, 0.92, 0.7), 0.006)
+	_sign("KEDAI RUNCIT  •  PAK DIN", Vector3(cx, 3.55, fz + 1.7), 0.0, 64, Color(0.99, 0.95, 0.82), 0.0085)
+
 
 	# --- Warung (open stall south of the lane)
 	var wb := MK.MB.new()
@@ -632,7 +605,8 @@ func _build_kedai_and_warung() -> void:
 	wb.box(Vector3(wcx, 1.06, 4.9), Vector3(9.4, 0.1, 1.2), wood)
 	# pots, kettle, stacked cups on the counter
 	wb.cyl(Vector3(24.0, 1.11, 4.9), 0.36, 0.3, 0.34, 8, MK.col(0x4a4a4a), 0.0, true, MK.col(0x6a6a6a))
-	wb.cyl(Vector3(24.9, 1.11, 4.8), 0.2, 0.17, 0.28, 8, MK.col(0xa8a8a0))
+	MK.model(world_root,"teko",Vector3(24.94,1.11,4.92))
+	MK.model(world_root,"teko",Vector3(28.45,1.11,4.84)).rotation.y = PI*.86
 	wb.cyl(Vector3(30.0, 1.11, 4.9), 0.22, 0.2, 0.25, 8, MK.col(0xb83a2e))
 	for i in range(3):
 		wb.cyl(Vector3(27.5 + i * 0.34, 1.11, 4.9), 0.11, 0.13, 0.16, 7, MK.col(0xf6edd9))
@@ -645,15 +619,18 @@ func _build_kedai_and_warung() -> void:
 	wb.gable(Vector3(wcx, 2.95, 7.0), Vector3(11.4, 1.25, 6.9), MK.col(0xb83a2e), 0.0, MK.col(0xd9c08a), 0.1)
 	wb.box(Vector3(wcx, 2.96, 3.5), Vector3(11.6, 0.5, 0.1), MK.col(0xe0a526))
 	# tables and benches under the stall
-	for tz in [7.4, 8.6]:
-		wb.box(Vector3(wcx - 2.2, 0.72, tz + 0.7), Vector3(2.2, 0.09, 0.9), wood)
-		wb.box(Vector3(wcx + 2.2, 0.72, tz + 0.7), Vector3(2.2, 0.09, 0.9), wood)
-	wb.box(Vector3(wcx - 2.2, 0.36, 7.7), Vector3(0.14, 0.7, 0.8), MK.col(0x6e5438))
-	wb.box(Vector3(wcx + 2.2, 0.36, 7.7), Vector3(0.14, 0.7, 0.8), MK.col(0x6e5438))
-	# bench for customers facing the counter (north side)
-	wb.box(Vector3(wcx, 0.42, 3.6), Vector3(3.2, 0.09, 0.42), wood)
-	wb.box(Vector3(wcx - 1.3, 0.2, 3.6), Vector3(0.12, 0.4, 0.4), MK.col(0x6e5438))
-	wb.box(Vector3(wcx + 1.3, 0.2, 3.6), Vector3(0.12, 0.4, 0.4), MK.col(0x6e5438))
+	for x in [wcx-2.88,wcx+2.88]:
+		MK.model(world_root,"meja",Vector3(x,.12,8.12))
+		MK.collider(world_root,Vector3(x,.52,8.12),Vector3(2.24,.84,1.91),0.,"Meja")
+	for j in 28:
+		var x := wcx-5.55+j*.405
+		wb.tri(Vector3(x,2.76,3.47),Vector3(x+.4,2.76,3.47),Vector3(x+.2,2.49,3.471),MK.col(0xffedbe if j%2 else 0x147877))
+	for x in [wcx-3.64,wcx+3.64]:
+		wb.beam(Vector3(x,3.42,6.17),Vector3(x,2.5,6.17),.018,MK.col(0x543425))
+		wb.cyl(Vector3(x,2.36,6.17),.273,.068,.139,12,MK.col(0x146965))
+		wb.sphere(Vector3(x,2.336,6.17),.08,7,5,MK.col(0xffdb95))
+	# Keep the camera below the fascia on the customer side.
+	MK.collider(world_root,Vector3(wcx,2.39,3.78),Vector3(10.6,1.04,.13),0.,"WarungFascia").collision_layer=16
 	wb.commit(world_root, "Warung")
 	MK.collider(world_root, Vector3(wcx, 0.6, 4.9), Vector3(9.2, 1.3, 1.2), 0.0, "WarungCounterCol")
 	_sign("WARUNG KOPI", Vector3(wcx, 2.98, 3.42), PI, 40, Color(0.99, 0.94, 0.8), 0.0062)
@@ -763,34 +740,7 @@ func _build_surau_and_zaleha() -> void:
 
 	# Zaleha's home near the surau
 	plot_rects.append(Vector4(-62, 58, -38, 78))
-	var zb := MK.MB.new()
-	var zx := -50.0
-	var zz := 68.0
-	var zwall := MK.col(0xf0dccb)
-	var zroof := MK.col(0x7b4b8f)
-	zb.box(Vector3(zx, 0.25, zz), Vector3(9.4, 0.5, 8.2), MK.col(0xb9b3a3))
-	zb.box(Vector3(zx, 1.8, zz), Vector3(8.6, 2.6, 7.4), zwall)
-	zb.box(Vector3(zx, 0.85, zz), Vector3(8.66, 0.6, 7.46), MK.col(0xd9c2b0))
-	zb.gable(Vector3(zx, 3.1, zz), Vector3(10.4, 2.1, 9.0), zroof, 0.0, zwall, 0.1)
-	zb.box(Vector3(zx, 5.16, zz), Vector3(10.6, 0.14, 0.24), MK.col(0x63397a))
-	# front (north face z = zz - 3.7 = 64.3): door + windows + small porch
-	var nz := zz - 3.7
-	zb.box(Vector3(zx + 0.6, 1.45, nz - 0.04), Vector3(1.1, 2.1, 0.1), MK.col(0x5a4630))
-	zb.box(Vector3(zx + 0.6, 1.45, nz - 0.09), Vector3(0.9, 1.9, 0.08), MK.col(0x7b4b8f))
-	_window(zb, Vector3(zx - 2.4, 1.7, nz - 0.03), 1.4, 1.2, "N", MK.col(0x5a4630), MK.col(0x4c6f74))
-	_window(zb, Vector3(zx + 3.0, 1.7, nz - 0.03), 1.2, 1.2, "N", MK.col(0x5a4630), MK.col(0x4c6f74))
-	zb.box(Vector3(zx + 0.6, 0.08, nz - 1.3), Vector3(4.6, 0.16, 2.6), MK.col(0xc9c0ad))
-	zb.gable(Vector3(zx + 0.6, 2.5, nz - 1.3), Vector3(5.0, 0.7, 3.0), zroof, 0.0, zroof)
-	zb.box(Vector3(zx - 2.0, 1.25, nz - 2.4), Vector3(0.14, 2.5, 0.14), MK.col(0x5a4630))
-	zb.box(Vector3(zx + 3.2, 1.25, nz - 2.4), Vector3(0.14, 2.5, 0.14), MK.col(0x5a4630))
-	# flower pots & a frangipani tree
-	for i in range(4):
-		zb.cyl(Vector3(zx - 3.5 + i * 0.7, 0.0, nz - 0.6), 0.2, 0.26, 0.34, 6, MK.col(0xb86a4a))
-		zb.sphere(Vector3(zx - 3.5 + i * 0.7, 0.48, nz - 0.6), 0.24, 6, 4, MK.col(0x5f9a4a))
-	zb.cyl(Vector3(zx - 4.9, 0, nz - 3.2), 0.16, 0.12, 2.4, 6, MK.col(0x8a6e4c))
-	zb.sphere(Vector3(zx - 4.9, 2.9, nz - 3.2), 0.9, 7, 5, MK.col(0xf3e3c4))
-	zb.commit(world_root, "RumahZaleha")
-	MK.collider(world_root, Vector3(zx, 1.9, zz), Vector3(9.0, 3.6, 7.8), 0.0, "RumahZalehaCol")
+	landscape.house(Vector3(-50,0,69),PI,1,1.05)
 
 # ================================================================ takraw court and padang
 func _build_takraw_and_padang() -> void:
@@ -833,21 +783,6 @@ func _build_takraw_and_padang() -> void:
 	MK.collider(world_root, Vector3(64, 2.0, 86), Vector3(0.3, 4.0, 0.3), 0.0, "TiangBenderaCol")
 
 # ================================================================ bendang (paddy fields)
-func _make_tuft_mesh() -> ArrayMesh:
-	var mb := MK.MB.new()
-	var white := Color(1, 1, 1, 1)
-	# crossed blades + a heavier grain head so fields read as paddy from a distance
-	for a in range(4):
-		var ang := float(a) * PI / 4.0
-		var dir := Vector3(cos(ang), 0, sin(ang))
-		var side := Vector3(-dir.z, 0, dir.x) * 0.27
-		var mid := Vector3(0, 0.38, 0)
-		var top := Vector3(0, 0.76, 0)
-		mb.quad(-side, side, side * 0.55 + mid, -side * 0.55 + mid, white)
-		mb.quad(-side * 0.55 + mid, side * 0.55 + mid, side * 0.12 + top, -side * 0.12 + top, MeshKitShade(white, 0.06))
-		mb.quad(-side * 0.5 + Vector3(0, 0.6, 0), side * 0.5 + Vector3(0, 0.6, 0), side * 0.42 + Vector3(0, 0.9, 0), -side * 0.42 + Vector3(0, 0.9, 0), MeshKitShade(white, -0.1))
-	return mb.st.commit()
-
 func _field_colors(stage: String) -> Array:
 	match stage:
 		"young":
@@ -862,11 +797,8 @@ func _build_bendang() -> void:
 	plot_rects.append(Vector4(-152, 132, -8, 172))
 	plot_rects.append(Vector4(-150, 172, -126, 192))
 	var mb := MK.MB.new()
-	var tuft_mesh := _make_tuft_mesh()
-	var tuft_mat := StandardMaterial3D.new()
-	tuft_mat.vertex_color_use_as_albedo = true
-	tuft_mat.roughness = 0.95
-	tuft_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var tuft_mesh := landscape.sheaf(true)
+	var tuft_mat := landscape.wind
 	for fname in Data.FIELD_ORDER:
 		var f: Dictionary = Data.FIELDS[fname]
 		var c: Vector3 = f["center"]
@@ -886,8 +818,8 @@ func _build_bendang() -> void:
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
 		mm.mesh = tuft_mesh
-		var cols := 28
-		var rows := 22
+		var cols := 49
+		var rows := 37
 		mm.instance_count = cols * rows
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 700 + fname.hash() % 100
@@ -903,6 +835,7 @@ func _build_bendang() -> void:
 				idx += 1
 		var mmi := MultiMeshInstance3D.new()
 		mmi.name = "Rice_" + fname
+		mmi.visibility_range_end = 97.0
 		mmi.multimesh = mm
 		mmi.material_override = tuft_mat
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -910,28 +843,13 @@ func _build_bendang() -> void:
 		field_meshes[fname] = mmi
 		field_stage_cache[fname] = ""
 	# Suri's house near the bendang (west)
-	mb.box(Vector3(-140, 0.25, 189), Vector3(8.6, 0.5, 7.4), MK.col(0xb9b3a3))
-	mb.box(Vector3(-140, 1.75, 189), Vector3(7.8, 2.5, 6.6), MK.col(0xd6d9bf))
-	mb.gable(Vector3(-140, 3.0, 189), Vector3(9.6, 2.0, 8.2), MK.col(0x6e8a3a), 0.0, MK.col(0xc4c7ae), 0.1)
-	mb.box(Vector3(-137.3, 1.4, 185.6), Vector3(1.0, 2.0, 0.1), MK.col(0x5a4630))
-	_window(mb, Vector3(-142.4, 1.7, 185.63), 1.2, 1.1, "N", MK.col(0x5a4630), MK.col(0x4c6f74))
+	landscape.house(Vector3(-140,0,189),PI-.09,2)
+	mb.commit(world_root,"Batas")
 	# jentuai (harvester) — hidden until the harvest activity starts
 	jentuai = Node3D.new()
 	jentuai.name = "Jentuai"
 	jentuai.visible = false
-	var jb := MK.MB.new()
-	jb.box(Vector3(0, 1.15, 0), Vector3(2.2, 1.3, 2.8), MK.col(0xd9a428))
-	jb.box(Vector3(0, 1.2, -1.55), Vector3(2.0, 1.1, 1.0), MK.col(0x3e8e86))
-	jb.box(Vector3(0.85, 2.15, 0.4), Vector3(0.8, 1.0, 0.9), MK.col(0x3f7fa8))
-	jb.box(Vector3(0.85, 2.4, 0.4), Vector3(0.84, 0.5, 0.94), MK.col(0x9fd0e6))
-	jb.box(Vector3(0, 1.25, 0.55), Vector3(1.6, 0.8, 0.3), MK.col(0xb83a2e))
-	jb.cyl(Vector3(0, 0.75, -2.15), 0.55, 0.55, 2.3, 8, MK.col(0x5b6b74), 0.0, true, MK.col(0x7f95a3))
-	jb.box(Vector3(0, 0.52, 0.9), Vector3(2.3, 0.14, 2.2), MK.col(0x3a3a3a))
-	jb.box(Vector3(0, 2.3, 1.25), Vector3(0.16, 1.2, 0.16), MK.col(0x3a3a3a))
-	for wx in [-1.15, 1.15]:
-		for wz in [-1.5, -0.2]:
-			jb.cyl(Vector3(wx, 0.42, wz), 0.42, 0.42, 0.3, 10, MK.col(0x232323), PI * 0.5, true, MK.col(0x3a3a3a))
-	jb.commit(jentuai, "JentuaiMesh")
+	MK.model(jentuai,"jentuai")
 	world_root.add_child(jentuai)
 	# harvest props root (collection point + stack)
 	harvest_root = Node3D.new()
@@ -940,30 +858,6 @@ func _build_bendang() -> void:
 	world_root.add_child(harvest_root)
 
 # ================================================================ groves
-func _decor_tree(mb: MK.MB, base: Vector3, trunk_h: float, trunk_r: float, crown_r: float, crown_col: Color, trunk_col: Color, blobs: int = 3, rng: RandomNumberGenerator = null) -> void:
-	mb.cyl(base, trunk_r, trunk_r * 0.72, trunk_h, 6, trunk_col)
-	var top := base + Vector3(0, trunk_h, 0)
-	for i in range(blobs):
-		var off := Vector3.ZERO
-		var rr := crown_r
-		if rng != null and i > 0:
-			off = Vector3(rng.randf_range(-crown_r * 0.6, crown_r * 0.6), rng.randf_range(-crown_r * 0.15, crown_r * 0.45), rng.randf_range(-crown_r * 0.6, crown_r * 0.6))
-			rr = crown_r * rng.randf_range(0.6, 0.85)
-		mb.sphere(top + off, rr, 7, 5, MeshKitShade(crown_col, 0.06 if i % 2 == 0 else -0.05), Vector3(1.0, 0.82, 1.0), 0.0)
-
-func MeshKitShade(c: Color, a: float) -> Color:
-	return MK.shade(c, a)
-
-func _palm(mb: MK.MB, base: Vector3, h: float, trunk_col: Color, leaf_col: Color) -> void:
-	mb.cyl(base, 0.24, 0.15, h, 6, trunk_col)
-	for a in range(8):
-		var ang := float(a) * TAU / 8.0
-		var tip := base + Vector3(cos(ang) * 3.0, h - 0.7 + sin(a * 1.7) * 0.3, sin(ang) * 3.0)
-		mb.beam(base + Vector3(0, h, 0), tip, 0.34, leaf_col, 0.09)
-		var mid := base + Vector3(cos(ang) * 1.6, h + 0.15, sin(ang) * 1.6)
-		mb.beam(base + Vector3(0, h, 0), mid, 0.3, MK.shade(leaf_col, 0.1), 0.08)
-	mb.sphere(base + Vector3(0, h + 0.1, 0), 0.42, 6, 4, MK.shade(leaf_col, -0.2))
-
 func _build_groves() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
@@ -975,13 +869,18 @@ func _build_groves() -> void:
 	# marked trees (tap-able)
 	for t in Data.RUBBER_TREES:
 		var p: Vector3 = t["pos"]
-		mb.cyl(p, 0.32, 0.24, 3.6, 7, trunk, 0.0, false)
 		# tapping panel: slanted cut strip facing the path (north-ish)
 		var panel := MK.MB.new()
-		panel.box(Vector3(0, 1.0, -0.3), Vector3(0.42, 0.9, 0.06), MK.col(0x6b5a48))
-		panel.sphere(Vector3(0, 4.0, 0), 2.1, 8, 6, leaf, Vector3(1.0, 0.82, 1.0))
-		panel.sphere(Vector3(1.1, 3.4, 0.5), 1.25, 7, 5, MK.shade(leaf, 0.07))
-		panel.sphere(Vector3(-1.0, 3.5, -0.4), 1.2, 7, 5, MK.shade(leaf, -0.05))
+		for j in 12:
+			var a := (j-6)*.183
+			var b := a+.184
+			var u := Vector3(sin(a),0,-cos(a))*.347
+			var v := Vector3(sin(b),0,-cos(b))*.347
+			for k in 7:
+				var low := Vector3.UP*(.28+k*.201)
+				var col := MK.shade(MK.col(0x926647),.046*sin(j*14.2+k*.39))
+				panel.quad(u+low,v+low,v+low+Vector3.UP*.203,u+low+Vector3.UP*.203,col)
+			panel.beam(u+Vector3.UP*.3,u+Vector3.UP*1.68,.006,MK.col(0x71513e))
 		var holder := Node3D.new()
 		holder.name = "RubberTree_" + str(t["id"])
 		holder.position = p
@@ -1001,24 +900,13 @@ func _build_groves() -> void:
 		var cb := MK.MB.new()
 		cb.cyl(Vector3(0, 0.78, -0.46), 0.11, 0.14, 0.2, 7, MK.col(0xd9d2c0))
 		cb.cyl(Vector3(0, 0.94, -0.46), 0.1, 0.1, 0.05, 7, MK.col(0xf3efe2))
-		cb.cyl(Vector3(0, 0.0, -0.7), 0.2, 0.16, 0.3, 7, MK.col(0x3f7fa8) if false else MK.col(0xe9e2cf))
-		cb.cyl(Vector3(0, 0.3, -0.7), 0.14, 0.14, 0.04, 7, MK.col(0xf3efe2))
+		cb.cyl(Vector3(0, 0.4, -0.47), 0.2, 0.16, 0.3, 7, MK.col(0xe9e2cf))
+		cb.cyl(Vector3(0, 0.7, -0.47), 0.14, 0.14, 0.04, 7, MK.col(0xf3efe2))
+		cb.beam(Vector3(0,.54,-.18),Vector3(0,.54,-.49),.055,MK.col(0x483729))
 		cb.commit(cup, "Cup")
 		cup.visible = false
 		holder.add_child(cup)
 		rubber_cups[t["id"]] = cup
-	# decorative rubber trees around
-	for i in range(22):
-		var ang := rng.randf() * TAU
-		var rad := rng.randf_range(14.0, 40.0)
-		var px := -126.0 + cos(ang) * rad
-		var pz := -132.0 + sin(ang) * rad * 0.75
-		if not _scatter_clear(px, pz, 3.0):
-			continue
-		var h := rng.randf_range(4.2, 5.6)
-		mb.cyl(Vector3(px, 0, pz), 0.26, 0.17, h, 6, trunk)
-		mb.sphere(Vector3(px, h + 0.9, pz), rng.randf_range(2.0, 2.8), 7, 5, MK.shade(leaf, rng.randf_range(-0.08, 0.1)), Vector3(1.0, 0.8, 1.0))
-		mb.sphere(Vector3(px + 1.2, h + 0.3, pz + 0.6), 1.3, 6, 4, MK.shade(leaf, 0.05), Vector3(1.0, 0.8, 1.0))
 	# little tapping shed
 	mb.box(Vector3(-102, 1.1, -106), Vector3(3.4, 2.2, 2.8), MK.col(0xc9b48e))
 	mb.gable(Vector3(-102, 2.2, -106), Vector3(4.2, 1.2, 3.6), MK.col(0x7f95a3))
@@ -1038,12 +926,6 @@ func _build_groves() -> void:
 		var holder := Node3D.new()
 		holder.name = "FruitTree_" + str(t["id"])
 		holder.position = p
-		var tb := MK.MB.new()
-		tb.cyl(Vector3(0, 0, 0), 0.28, 0.2, 1.9, 6, ftrunk)
-		tb.sphere(Vector3(0, 2.7, 0), 1.9, 8, 6, fleaf, Vector3(1.05, 0.85, 1.05))
-		tb.sphere(Vector3(1.2, 2.2, 0.5), 1.15, 7, 5, MK.shade(fleaf, 0.08))
-		tb.sphere(Vector3(-1.1, 2.3, -0.4), 1.15, 7, 5, MK.shade(fleaf, -0.06))
-		tb.commit(holder, "Tree")
 		world_root.add_child(holder)
 		MK.cylinder_collider(world_root, p + Vector3(0, 1.2, 0), 0.4, 2.4, "FruitCol_" + str(t["id"]))
 		# ripe fruit clusters
@@ -1056,17 +938,6 @@ func _build_groves() -> void:
 		cb2.commit(cl, "RipeFruit")
 		holder.add_child(cl)
 		fruit_clusters[t["id"]] = cl
-	# decorative fruit trees
-	for i in range(12):
-		var ang := rng.randf() * TAU
-		var rad := rng.randf_range(12.0, 26.0)
-		var px := -26.0 + cos(ang) * rad
-		var pz := -128.0 + sin(ang) * rad * 0.7
-		if not _scatter_clear(px, pz, 3.0):
-			continue
-		var h := rng.randf_range(1.6, 2.2)
-		mb.cyl(Vector3(px, 0, pz), 0.24, 0.17, h, 6, ftrunk)
-		mb.sphere(Vector3(px, h + 0.9, pz), rng.randf_range(1.6, 2.2), 7, 5, MK.shade(fleaf, rng.randf_range(-0.08, 0.08)), Vector3(1.0, 0.85, 1.0))
 	# fruit stand (pickup / selling point)
 	mb.box(Vector3(-28, 0.4, -120.8), Vector3(2.6, 0.14, 1.0), MK.col(0x9a7a52))
 	mb.box(Vector3(-29.1, 0.2, -120.8), Vector3(0.12, 0.4, 0.9), MK.col(0x6e5438))
@@ -1088,15 +959,6 @@ func _build_groves() -> void:
 	var holder := Node3D.new()
 	holder.name = "SawitPalm"
 	holder.position = Data.SAWIT_PALM
-	var pb := MK.MB.new()
-	pb.cyl(Vector3(0, 0, 0), 0.36, 0.24, 2.6, 7, ptrunk)
-	for a in range(9):
-		var ang := float(a) * TAU / 9.0 + 0.2
-		var tip := Vector3(cos(ang) * 3.4, 3.4 + sin(a * 1.3) * 0.45, sin(ang) * 3.4)
-		pb.beam(Vector3(0, 3.3, 0), tip, 0.42, pleaf, 0.1)
-		var mid := Vector3(cos(ang) * 1.7, 3.9, sin(ang) * 1.7)
-		pb.beam(Vector3(0, 3.3, 0), mid, 0.36, MK.shade(pleaf, 0.1), 0.09)
-	pb.commit(holder, "Palm")
 	world_root.add_child(holder)
 	sawit_clusters = Node3D.new()
 	var scb := MK.MB.new()
@@ -1108,11 +970,8 @@ func _build_groves() -> void:
 	holder.add_child(sawit_clusters)
 	MK.cylinder_collider(world_root, Data.SAWIT_PALM + Vector3(0, 1.3, 0), 0.5, 2.6, "SawitPalmCol")
 	for t in [0.0, 1.0]:
-		var sb := MK.MB.new()
-		sb.box(Vector3(0, 0.26, 0), Vector3(0.62, 0.52, 0.5), MK.col(0xc9a96a))
-		sb.box(Vector3(0, 0.54, 0), Vector3(0.24, 0.1, 0.2), MK.col(0xa8894f))
-		var smi := sb.commit(world_root, "WaitingSack%d" % int(t))
-		smi.position = Data.SAWIT_PICKUP + Vector3(-0.6 + t * 1.3, 0.0, 0.5 - t * 0.3)
+		var smi := MK.model(world_root,"guni")
+		smi.position = Data.SAWIT_PICKUP + Vector3(-0.6 + t * 1.3, 0.1, 0.5 - t * 0.3)
 		smi.rotation.y = t * 0.5
 		smi.visible = false
 		sawit_sacks.append(smi)
@@ -1120,15 +979,6 @@ func _build_groves() -> void:
 	mb.box(Vector3(92, 0.05, -114.5), Vector3(4.2, 0.1, 2.6), MK.col(0x8f6e48), 0.0, MK.col(0xa98558))
 	mb.box(Vector3(95.0, 1.1, -114.5), Vector3(0.1, 2.2, 0.1), MK.col(0x6e5438))
 	mb.box(Vector3(95.35, 2.05, -114.5), Vector3(0.8, 0.55, 0.05), MK.col(0xe0a526))
-	# decorative palms
-	for i in range(26):
-		var ang := rng.randf() * TAU
-		var rad := rng.randf_range(12.0, 36.0)
-		var px := 92.0 + cos(ang) * rad
-		var pz := -128.0 + sin(ang) * rad * 0.75
-		if not _scatter_clear(px, pz, 3.2):
-			continue
-		_palm(mb, Vector3(px, 0, pz), rng.randf_range(4.2, 6.2), ptrunk, MK.shade(pleaf, rng.randf_range(-0.08, 0.08)))
 	mb.commit(world_root, "SawitGrove")
 
 # ================================================================ pekan (town street)
@@ -1141,7 +991,7 @@ func _shop_row(mb: MK.MB, x0: float, z0: float, side: int, count: int, rng: Rand
 	var width := 8.4
 	for i in count:
 		var zc := z0 + i * (width + 0.5) + width * 0.5
-		var xc := x0 + side * depth * 0.5 * -1.0 if false else 0.0
+
 		# x0 is the street-facing front line; the building extends away from the street
 		var bx := x0 + side * depth * 0.5
 		var wc: Color = walls[(i + (3 if side > 0 else 0)) % walls.size()]
@@ -1172,8 +1022,7 @@ func _shop_row(mb: MK.MB, x0: float, z0: float, side: int, count: int, rng: Rand
 			mb.box(Vector3(fx + dir * 2.0, 1.35, pz), Vector3(0.12, 2.7, 0.12), MK.col(0x5a4630))
 		# signboard band
 		mb.box(Vector3(fx + dir * 0.14, 3.15, zc), Vector3(0.12, 0.6, width - 1.6), MK.shade(rc, -0.25))
-		# clutter: crates / tables
-		mb.box(Vector3(fx + dir * 1.4, 0.35, zc + rng.randf_range(-1.5, 1.5)), Vector3(0.9, 0.6, 1.2), MK.col(0x9a7a52))
+		street.facade(mb,world_root,Vector3(fx,0,zc),dir,i+(11 if side>0 else 0),ac)
 
 func _build_pekan() -> void:
 	plot_rects.append(Vector4(108, 236, 148, 352))
@@ -1220,20 +1069,39 @@ func _build_pekan() -> void:
 	for sd in stall_defs:
 		var p: Vector3 = sd["pos"]
 		var c: Color = sd["col"]
-		pm.box(p + Vector3(0, 0.55, 0), Vector3(3.0, 0.9, 1.6), MK.col(0x8f6e48), sd["yaw"], MK.col(0xa98558))
-		for px in [-1.3, 1.3]:
-			for pz in [-0.65, 0.65]:
-				pm.box(p + Vector3(px, 1.3, pz), Vector3(0.1, 2.6, 0.1), MK.col(0x5a4630))
-		pm.gable(p + Vector3(0, 2.55, 0), Vector3(3.8, 0.9, 2.6), c, sd["yaw"], MK.shade(c, 0.2))
-		# lanterns
-		for lx in [-1.1, 0.0, 1.1]:
-			pm.sphere(p + Vector3(sin(sd["yaw"]) * 1.0 + lx * cos(sd["yaw"]), 2.3, cos(sd["yaw"]) * 1.0 - lx * sin(sd["yaw"])), 0.16, 6, 4, MK.col(0xffd76a))
-		if sd["kind"] == "food":
-			pm.cyl(p + Vector3(0, 1.02, 0), 0.34, 0.3, 0.32, 8, MK.col(0x4a4a4a))
-			pm.cyl(p + Vector3(0.7, 1.02, 0.2), 0.2, 0.18, 0.24, 7, MK.col(0xb83a2e))
-		else:
-			for gi in range(4):
-				pm.box(p + Vector3(-0.9 + gi * 0.6, 1.15, 0.1), Vector3(0.4, 0.3, 0.4), [MK.col(0xf2c14e), MK.col(0x3e8e86), MK.col(0xd97fa6), MK.col(0xe9e2cf)][gi])
+		pm.set_xf(p,sd.yaw)
+		pm.box(Vector3(0,.88,.15),Vector3(3.,.09,1.32),MK.col(0xe9c08a))
+		for px in [-1.38,1.38]:
+			for pz in [-.62,.73]:
+				pm.beam(Vector3(px,0,pz),Vector3(px,2.55,pz),.052,MK.col(0x815b36))
+		for j in 12:
+			var x := (j-6)*.295
+			var dye: Color = c if j%3 else MK.col(0xffdfa1)
+			pm.quad(Vector3(x,.87,.82),Vector3(x+.295,.87,.82),Vector3(x+.295,.1,.835),Vector3(x,.1,.835),dye.darkened(.18))
+			for side in [-1.,1.]:
+				pm.quad(Vector3(x,3.33,0),Vector3(x+.295,3.33,0),Vector3(x+.295,2.47,side*1.27),Vector3(x,2.47,side*1.27),dye)
+			pm.tri(Vector3(x,2.47,1.27),Vector3(x+.295,2.47,1.27),Vector3(x+.148,2.26,1.25),dye)
+		var food: bool = sd.kind=="food"
+		for j in 4:
+			var x := -.99+j*.66
+			pm.cyl(Vector3(x,.958,.33),.288,.249,.075,12,MK.col(0xeac89a))
+			for k in 7:
+				var item := Vector3(x+cos(k*2.4)*.15,1.023+.016*(k%3),.33+sin(k*2.4)*.15)
+				pm.sphere(item,.094,6,4,MK.col(([0xfef0cc,0xb5732e,0x9f3324,0x708c31] if food else [0xe998a5,0xeecc8a,0xaccf60,0xa77446])[j]),Vector3(.82,.77,1.))
+		for side in [-1.,1.]:
+			pm.beam(Vector3(1.26*side,2.84,.66),Vector3(1.26*side,2.25,.66),.016,MK.col(0x422d26))
+			pm.sphere(Vector3(1.26*side,2.19,.66),.133,8,5,MK.col(0xffe08d))
+		pm.reset_xf()
+		var glow := OmniLight3D.new()
+		glow.position = p+Vector3(0,2.,1.06).rotated(Vector3.UP,sd.yaw)
+		glow.omni_range = 4.5
+		glow.light_energy = 3.72
+		glow.light_color = Color("ffbb70")
+		glow.distance_fade_enabled = true
+		glow.distance_fade_begin = 24.
+		pasar_root.add_child(glow)
+		var board := MK.label(pasar_root,"NASI LAUK" if food else "KUIH MUIH",p+Vector3(0,.55,.85).rotated(Vector3.UP,sd.yaw),sd.yaw,48,Color("fff3ca"),.0048,6)
+		board.visibility_range_end = 32.
 	pm.commit(pasar_root, "Stalls")
 	pasar_root.visible = false
 	world_root.add_child(pasar_root)
@@ -1272,8 +1140,7 @@ func _build_pekan() -> void:
 			km.sphere(kc + Vector3(tx - 0.15, 1.02, fz - 0.1), 0.24, 6, 4, [MK.col(0xd98a2e), MK.col(0xb83a2e), MK.col(0xe0c24a), MK.col(0x6e9a3c), MK.col(0xc9793a)][i], Vector3(1.0, 0.7, 1.0))
 			km.sphere(kc + Vector3(tx + 0.22, 1.0, fz + 0.16), 0.2, 6, 4, MK.col(0xf3efe2), Vector3(1.0, 0.7, 1.0))
 	# big rice pot (kawah) & drink dispenser at the side
-	km.cyl(kc + Vector3(0, 0.0, 5.5), 0.75, 0.55, 0.9, 9, MK.col(0x3f4a52), 0.0, true, MK.col(0x5b6b74))
-	km.box(kc + Vector3(0, 1.05, 5.5), Vector3(1.1, 0.3, 1.1), MK.col(0xf3efe2))
+	MK.model(kenduri_root,"kawah",kc+Vector3(-1.23,.06,7.15))
 	km.box(kc + Vector3(-5.2, 0.8, 3.0), Vector3(0.9, 1.6, 0.9), MK.col(0x3f7fa8), 0.0, MK.col(0x5b9cc4))
 	km.box(kc + Vector3(-5.2, 1.7, 3.0), Vector3(0.95, 0.2, 0.95), MK.col(0xe0a526))
 	km.commit(kenduri_root, "KenduriCanopy")
@@ -1304,7 +1171,7 @@ func _build_pekan() -> void:
 		MK.collider(kenduri_root, kc + Vector3(0, 1.2, -8.5 + i * 8.5), Vector3(0.4, 2.4, 0.4), 0.0, "KenduriPole%d" % i)
 	MK.collider(kenduri_root, kc + Vector3(-3.2, 0.45, 1.0), Vector3(1.9, 0.95, 11.0), 0.0, "KenduriTableA")
 	MK.collider(kenduri_root, kc + Vector3(3.2, 0.45, 1.0), Vector3(1.9, 0.95, 11.0), 0.0, "KenduriTableB")
-	MK.collider(kenduri_root, kc + Vector3(0, 0.55, 5.5), Vector3(1.6, 1.1, 1.6), 0.0, "KenduriKawah")
+	MK.collider(kenduri_root, kc + Vector3(-1.23, 0.44, 7.15), Vector3(1.67, .88, 1.67), 0.0, "KenduriKawah")
 	var ksign := MK.label(kenduri_root, "KENDURI KELUARGA", kc + Vector3(0, 4.0, -10.32), PI, 60, Color(0xf8e9c4), 0.008, 12)
 	ksign.name = "KenduriSign"
 
@@ -1315,7 +1182,7 @@ func _build_poles_and_borders() -> void:
 	var wire := MK.col(0x262626)
 	var pole_positions: Array = []
 	# along main lane (south side, z = 3.2) and south lane (east side x = 15.0)
-	var main_x := [-152.0, -124.0, -96.0, -68.0, -40.0, -12.0, 16.0, 44.0, 72.0, 100.0, 128.0, 156.0]
+	var main_x := [-152.0, -130.0, -96.0, -68.0, -40.0, -12.0, 16.0, 44.0, 72.0, 100.0, 128.0, 156.0]
 	for px in main_x:
 		pole_positions.append(Vector3(px, 0, 3.1 if px < 10 or px > 22 else 11.5))
 	# bend at the kedai/titi lane
@@ -1356,110 +1223,6 @@ func _build_poles_and_borders() -> void:
 	MK.collider(world_root, Vector3(0, 2, 356), Vector3(340, 6, 1), 0.0, "BoundSouth")
 
 # ================================================================ decorative vegetation scatter
-func _build_decor_scatter() -> void:
-	# Use MultiMeshes for repeated vegetation (performance: no per-plant nodes).
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1337
-	var mb := MK.MB.new()
-	# --- Canopy tree multimesh (trunk + 2 blobs), material separate
-	var tm := MK.MB.new()
-	tm.cyl(Vector3(0, 0, 0), 0.22, 0.15, 2.6, 6, MK.col(0x7a6248))
-	tm.sphere(Vector3(0, 3.6, 0), 1.7, 7, 5, MK.col(0x4f8a3a), Vector3(1.0, 0.82, 1.0))
-	tm.sphere(Vector3(0.9, 3.0, 0.4), 1.1, 6, 4, MK.col(0x5a9544), Vector3(1.0, 0.82, 1.0))
-	tm.sphere(Vector3(-0.8, 3.1, -0.4), 1.0, 6, 4, MK.col(0x467e34), Vector3(1.0, 0.82, 1.0))
-	var tree_mesh := tm.st.commit()
-	var tree_mat := StandardMaterial3D.new()
-	tree_mat.vertex_color_use_as_albedo = true
-	tree_mat.roughness = 0.95
-	tree_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = tree_mesh
-	var transforms: Array = []
-	var tries := 0
-	while transforms.size() < 150 and tries < 3000:
-		tries += 1
-		var x := rng.randf_range(-160.0, 160.0)
-		var z := rng.randf_range(-158.0, 352.0)
-		var sc := rng.randf_range(0.85, 1.5)
-		# keep the core village readable: fewer trees near the lane
-		var near_core := absf(z) < 10.0 and x > -146.0 and x < 150.0
-		var near_pekan := x > 104.0 and x < 152.0 and z > 230.0 and z < 356.0
-		var near_road := _polyline_dist(x, z, ROAD_TITI_SOUTH) < 8.0
-		if near_core or near_pekan or near_road:
-			continue
-		if not _scatter_clear(x, z, 3.2 * sc):
-			continue
-		var ok := true
-		for t in transforms:
-			var tp: Vector3 = t.origin
-			if Vector2(tp.x - x, tp.z - z).length() < 5.0:
-				ok = false
-				break
-		if not ok:
-			continue
-		transforms.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), Vector3(x, 0, z)))
-	mm.instance_count = transforms.size()
-	for i in transforms.size():
-		mm.set_instance_transform(i, transforms[i])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = "DecorTrees"
-	mmi.multimesh = mm
-	mmi.material_override = tree_mat
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	world_root.add_child(mmi)
-	# --- Grass tufts / shrubs multimesh near paths and yards
-	var gm := MK.MB.new()
-	for a in range(3):
-		var ang := float(a) * PI / 3.0
-		var dir := Vector3(cos(ang), 0, sin(ang))
-		var side := Vector3(-dir.z, 0, dir.x) * 0.22
-		var top := Vector3(0, 0.42, 0)
-		gm.quad(-side, side, side * 0.4 + top, -side * 0.4 + top, Color(1, 1, 1))
-	var grass_mesh := gm.st.commit()
-	var gg := MultiMesh.new()
-	gg.transform_format = MultiMesh.TRANSFORM_3D
-	gg.use_colors = true
-	gg.mesh = grass_mesh
-	var gtrans: Array = []
-	var gcols: Array = []
-	tries = 0
-	while gtrans.size() < 420 and tries < 4000:
-		tries += 1
-		var x := rng.randf_range(-158.0, 158.0)
-		var z := rng.randf_range(-150.0, 350.0)
-		if not _scatter_clear(x, z, 0.7):
-			continue
-		if rng.randf() < 0.35:
-			continue
-		var sc := rng.randf_range(0.7, 1.5)
-		gtrans.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.8, 1.3), sc)), Vector3(x, 0.02, z)))
-		var base := Color(0x6fa04a)
-		var tint := rng.randf_range(-0.12, 0.14)
-		base = base.lerp(Color(0.85, 0.9, 0.5), maxf(tint, 0.0))
-		base = base.lerp(Color(0.2, 0.4, 0.2), maxf(-tint, 0.0))
-		gcols.append(base)
-	gg.instance_count = gtrans.size()
-	for i in gtrans.size():
-		gg.set_instance_transform(i, gtrans[i])
-		gg.set_instance_color(i, gcols[i])
-	var gmmi := MultiMeshInstance3D.new()
-	gmmi.name = "GrassTufts"
-	gmmi.multimesh = gg
-	gmmi.material_override = tree_mat
-	gmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world_root.add_child(gmmi)
-	# --- far hills ring (simple low-poly silhouettes)
-	mb = MK.MB.new()
-	for i in range(16):
-		var ang := float(i) * TAU / 16.0
-		var radius := 250.0 + (i % 3) * 30.0
-		var hx := cos(ang) * radius + 0.0
-		var hz := sin(ang) * radius * 0.95 + 95.0
-		var hh := 22.0 + (i % 4) * 8.0
-		mb.cyl(Vector3(hx, -1.0, hz), 70.0 + (i % 3) * 14.0, 6.0, hh, 7, MK.col(0x5f7f5a) if i % 2 == 0 else MK.col(0x6b8a62), float(i) * 0.4)
-	mb.commit(world_root, "Hills", null, false)
-
 # ================================================================ effects: rain, wetness, ripples
 func _build_effects() -> void:
 	# puddles (visible when the ground is wet)
@@ -1467,7 +1230,8 @@ func _build_effects() -> void:
 	puddles.name = "Puddles"
 	world_root.add_child(puddles)
 	var pm := StandardMaterial3D.new()
-	pm.albedo_color = Color(0.42, 0.55, 0.6, 0.62)
+	pm.albedo_color = Color(0.48, 0.55, 0.53, 0.41)
+	pm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	pm.roughness = 0.06
 	pm.metallic_specular = 0.8
 	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1480,20 +1244,18 @@ func _build_effects() -> void:
 		[128.0, 284.0, 2.2, 0.45], [-128.0, -10.0, 1.5, 0.42], [-128.0, -60.0, 1.4, 0.38],
 	]
 	for pd in pdefs:
-		var mi := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = pd[3]
-		cyl.bottom_radius = pd[3]
-		cyl.height = 0.012
-		cyl.radial_segments = 10
-		cyl.rings = 1
-		mi.mesh = cyl
-		mi.material_override = pm
-		mi.position = Vector3(pd[0], 0.055, pd[1])
-		mi.scale = Vector3(pd[2] / pd[3], 1.0, 1.0)
-		mi.rotation.y = float(pd[0]) * 0.37
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		puddles.add_child(mi)
+		var edge := MK.MB.new()
+		var last := Vector3.ZERO
+		for j in 33:
+			var a := j*TAU/32.
+			var wave := 1.+.14*sin(3*a+pd[1])+.076*cos(7*a+pd[0])+.07*sin(11*a)
+			var point := Vector3(cos(a)*pd[2],0,sin(a)*pd[3])*wave
+			if j>0: edge.tri(Vector3.ZERO,last,point,Color.WHITE,Vector3.UP)
+			last = point
+		var mi := edge.commit(puddles,"Takung",pm,false)
+		mi.position = Vector3(pd[0],.049,pd[1])
+		mi.rotation.y = float(pd[0])*.37
+		mi.visibility_range_end = 29.
 	puddles.visible = false
 
 	# rain particles
@@ -1524,7 +1286,7 @@ func _build_effects() -> void:
 
 func _build_ripples() -> void:
 	var ring_mesh := TorusMesh.new()
-	ring_mesh.inner_radius = 0.32
+	ring_mesh.inner_radius = 0.377
 	ring_mesh.outer_radius = 0.4
 	ring_mesh.rings = 12
 	ring_mesh.ring_segments = 6
@@ -1566,29 +1328,14 @@ func splash(pos: Vector3) -> void:
 # ================================================================ NPCs
 func _build_npcs() -> void:
 	for id in Data.NPC_ORDER:
-		var d: Dictionary = Data.NPCS[id]
 		var h := Human.new()
-		h.name = "NPC_" + id
-		var look := {"shirt": d["shirt"], "skin": d["skin"], "pants": 0x2d3440}
-		if id == "NPC_TIMAH":
-			look.merge({"headwear": "scarf", "hat": d["scarf"], "pants": 0x4a3b52, "height": 0.92, "width": 1.16, "shoes": 0x3a2f2a})
-		elif id == "NPC_LAN":
-			look.merge({"headwear": "cap", "hat": 0x1f2a33, "pants": 0x3a4a63, "height": 1.02, "width": 0.94, "shoes": 0xd9d4c7})
-		elif id == "NPC_DIN":
-			look.merge({"headwear": "kopiah", "hat": d["scarf"], "pants": 0x4f6d5a, "height": 0.98, "width": 1.24, "shoes": 0x2a2622})
-		elif id == "NPC_ZALEHA":
-			look.merge({"headwear": "hijab", "hat": d["scarf"], "pants": d["shirt"], "height": 0.93, "width": 1.12, "shoes": 0x3a2f2a})
-		elif id == "NPC_RAHIM":
-			look.merge({"headwear": "apron", "hat": 0x1f2a33, "pants": 0x2b3a4f, "height": 1.08, "width": 1.16, "towel": true, "shoes": 0x2a2622})
-		elif id == "NPC_SURI":
-			look.merge({"headwear": "caping", "hat": 0xd8b56a, "pants": 0x5b4632, "height": 0.95, "width": 1.06, "shoes": 0x3a2f2a})
-		h.build(look)
+		h.name = id
+		var shapes := {"NPC_TIMAH":Vector2(.91,1.12),"NPC_DIN":Vector2(.97,1.20),"NPC_LAN":Vector2(.99,.95),"NPC_ZALEHA":Vector2(.94,1.07),"NPC_RAHIM":Vector2(1.04,1.12),"NPC_SURI":Vector2(.96,.96)}
+		var shape: Vector2 = shapes[id]
+		h.build(str(id).trim_prefix("NPC_").to_lower(),shape.x,shape.y)
 		h.visible = false
 		add_child(h)
 		npcs[id] = {"node": h, "slot": "", "target": Vector3.ZERO, "yaw": 0.0, "visible": false, "moving": false}
-	if not has_node("Player"):
-		pass
-
 ## Refresh NPC slots/targets from state (call when minute or day changes).
 func refresh_npc_slots(gs) -> void:
 	for id in Data.NPC_ORDER:
@@ -1620,12 +1367,26 @@ func refresh_npc_slots(gs) -> void:
 		if rec["moving"]:
 			rec["arrive_yaw"] = yaw
 
-func tick_npcs(delta: float) -> void:
+func tick_npcs(delta: float, observer: Vector3) -> void:
+	street.tick(delta,observer)
 	for id in Data.NPC_ORDER:
 		var rec: Dictionary = npcs[id]
 		if not rec["visible"]:
 			continue
 		var h: Human = rec["node"]
+		if h.gesture != "":
+			h.animate(delta,0.,"idle")
+			continue
+		var nearby := observer.distance_to(h.position)<4.
+		if not rec.moving and not nearby:
+			rec.rest = float(rec.get("rest",6.+Data.NPC_ORDER.find(id)*1.76))-delta
+			if rec.rest<=0.:
+				rec.rest = 8.+Data.NPC_ORDER.find(id)*1.65
+				var base := Data.npc_slot_pos(id,rec.slot)
+				var reach := 1.42 if rec.slot in ["kedai","bengkel","bendang","takraw","fruit_grove","home"] else .48
+				var dir := Vector3.RIGHT if rec.slot!="home" else Vector3.BACK
+				rec.target = base+dir*reach if h.position.distance_to(base)<.24 else base
+				rec.moving = true
 		if rec["moving"]:
 			var target: Vector3 = rec["target"]
 			var to := target - h.position
@@ -1637,12 +1398,18 @@ func tick_npcs(delta: float) -> void:
 				rec["moving"] = false
 				h.animate(delta, 0.0, "idle")
 			else:
-				var step := minf(3.2 * delta, d)
+				var step := minf(1.38 * delta, d)
 				h.position += to / d * step
 				h.rotation.y = lerp_angle(h.rotation.y, atan2(-to.x, -to.z), clampf(delta * 8.0, 0.0, 1.0))
-				h.animate(delta, 3.2, "walk")
+				h.animate(delta, 1.38, "walk")
 		else:
-			h.animate(delta, 0.0, "idle")
+			var move := "idle"
+			if nearby:
+				var d := observer-h.position
+				if d.length()>.4: h.rotation.y=lerp_angle(h.rotation.y,atan2(-d.x,-d.z),minf(1.,delta*4.))
+			elif rec.slot in ["bengkel","kedai","bendang"] and sin(time*1.4+Data.NPC_ORDER.find(id))>.12:
+				move="work"
+			h.animate(delta, 0.0, move)
 
 func npc_node(id: String) -> Human:
 	return npcs[id]["node"]
@@ -1658,16 +1425,6 @@ func npc_slot(id: String) -> String:
 	return npcs[id]["slot"]
 
 # ================================================================ dynamic props
-func _build_dynamic_props() -> void:
-	var mb := MK.MB.new()
-	mb.box(Vector3(0, 0.16, 0), Vector3(0.62, 0.32, 0.46), MK.col(0x8f6e48), 0.0, MK.col(0xa98558))
-	mb.box(Vector3(0, 0.34, 0), Vector3(0.66, 0.05, 0.5), MK.col(0xe9e2cf))
-	for i in range(3):
-		mb.box(Vector3(-0.16 + i * 0.16, 0.42, 0), Vector3(0.1, 0.12, 0.26), MK.col(0xd98a6a))
-	mb.commit(world_root, "PickupCrateProto").visible = false
-	# pickup marker pillar pool reused per pickup via simple children created on sync
-	pass
-
 func sync_pickups(gs) -> void:
 	var seen := {}
 	for p in gs.pickups:
@@ -1713,6 +1470,8 @@ func sync_fields(gs, force: bool = false) -> void:
 		var mmi: MultiMeshInstance3D = field_meshes[fname]
 		var mm := mmi.multimesh
 		var cols := _field_colors(stage)
+		var bed: MeshInstance3D = world_root.get_node("FieldBed_"+fname)
+		bed.material_override = MK.mat(cols[2] if stage=="young" else cols[0].darkened(.31),.36)
 		var plant_col: Color = cols[0]
 		var hscale: float = cols[1]
 		var rng := RandomNumberGenerator.new()
@@ -1720,8 +1479,6 @@ func sync_fields(gs, force: bool = false) -> void:
 		for i in mm.instance_count:
 			var tr := mm.get_instance_transform(i)
 			var p := tr.origin
-			var old_s := tr.basis.get_scale().x
-			var base_s := clampf(old_s, 0.8, 1.25) if false else 1.0
 			# keep the deterministic per-instance variation from the build transform's yaw
 			var yaw := tr.basis.get_euler().y
 			var vary := 0.86 + float((i * 37 + gs.day * 13) % 100) / 100.0 * 0.34
@@ -1740,13 +1497,23 @@ func sync_sawit(gs) -> void:
 	for i in sawit_sacks.size():
 		(sawit_sacks[i] as MeshInstance3D).visible = i < int(gs.sawit["waiting"])
 
+func _set_event_open(event: Node3D, enabled: bool) -> void:
+	var mode := Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
+	if event.process_mode == mode and event.visible == enabled: return
+	event.visible = enabled
+	event.process_mode = mode
+	for item in event.get_children():
+		if item is StaticBody3D:
+			item.collision_layer = 1 if enabled else 0
+
 func sync_kenduri(gs) -> void:
+	street.fed = gs.daily_count("ayam")>0
 	var show_tent: bool = gs.day == Data.KENDURI_DAY and gs.minute >= Data.KENDURI_OPEN
 	var show_pasar: bool = (gs.day % 3 == 0) and gs.minute >= Data.PASAR_FROM and gs.minute < Data.PASAR_UNTIL
 	if pasar_root != null:
-		pasar_root.visible = show_pasar
+		_set_event_open(pasar_root, show_pasar)
 	if kenduri_root != null:
-		kenduri_root.visible = show_tent
+		_set_event_open(kenduri_root, show_tent)
 		kenduri_chairs_ready.visible = bool(gs.kenduri["contrib_setup_done"])
 		kenduri_chairs_stack.visible = not bool(gs.kenduri["contrib_setup_done"])
 	# Lathe gate for the batas: open for walking only in normal water.
@@ -1765,6 +1532,8 @@ func set_water_level(gs) -> void:
 		water_mat.set_shader_parameter("high", 1.0 if gs.is_high_water() else 0.0)
 	if puddles != null:
 		puddles.visible = gs.is_wet()
+	landscape.ground.set_shader_parameter("wet",float(gs.is_wet()))
+	landscape.road.set_shader_parameter("wet",float(gs.is_wet()))
 
 ## Update sky, sun, rain and fog for the current weather + hour of day.
 func sync_environment(gs, force: bool = false) -> void:
@@ -1774,6 +1543,8 @@ func sync_environment(gs, force: bool = false) -> void:
 	if not force and key == last_env_key:
 		return
 	last_env_key = key
+	for lantern in lanterns:
+		lantern.visible = h>=18.5
 	var top := Color(0.30, 0.50, 0.72)
 	var horizon := Color(0.74, 0.84, 0.90)
 	var sun_col := Color(1.0, 0.95, 0.84)
@@ -1805,9 +1576,19 @@ func sync_environment(gs, force: bool = false) -> void:
 		sun_e *= lerpf(1.0, 0.8 if not is_night else 0.22, dusk)
 		amb *= lerpf(1.0, 0.95 if not is_night else 0.78, dusk)
 		fog_c = fog_c.lerp(Color(0.9, 0.66, 0.5) if not is_night else Color(0.08, 0.1, 0.18), dusk)
-	sky_mat.sky_top_color = top
-	sky_mat.sky_horizon_color = horizon
-	sky_mat.ground_horizon_color = horizon.darkened(0.15)
+	if h < 9.0:
+		var dawn := (9.-h)*.5
+		horizon = horizon.lerp(Color("ffce94"),dawn*.42)
+		sun_col = sun_col.lerp(Color("ffcf91"),dawn*.68)
+		amb *= 1.-.24*dawn
+		sun_e *= 1.+.48*dawn
+		fog_c = horizon
+	landscape.sky.set_shader_parameter("top",top)
+	landscape.sky.set_shader_parameter("haze",horizon)
+	landscape.sky.set_shader_parameter("foothill",Color(.12,.32,.31)*(.34 if h>=19.25 else 1.0))
+	landscape.sky.set_shader_parameter("grey",0.0 if w=="sunny" else 0.76)
+	fog_d += .0046
+	env_res.ambient_light_color = Color(.7,.79,.87) if h < 19.25 else Color(.59,.68,.84)
 	env_res.ambient_light_energy = amb
 	env_res.fog_light_color = fog_c
 	env_res.fog_density = fog_d
@@ -1815,7 +1596,7 @@ func sync_environment(gs, force: bool = false) -> void:
 	sun.light_energy = sun_e
 	# sun direction: rises east, sets west
 	var t01 := clampf((h - 7.0) / 13.0, 0.0, 1.0)
-	var elev := -20.0 - sin(t01 * PI) * 44.0
+	var elev := -30.0 - sin(t01 * PI) * 44.0
 	var azim := lerpf(-70.0, 70.0, t01)
 	if h >= 17.5:
 		elev = -12.0
@@ -1824,7 +1605,7 @@ func sync_environment(gs, force: bool = false) -> void:
 	if rain != null:
 		var on := (w == "rain" or w == "heavy") and effects_enabled
 		rain.emitting = on
-		rain.amount = 1100 if w == "heavy" else 650
+		rain.amount = (550 if w=="heavy" else 320) if economy else (1100 if w=="heavy" else 650)
 		env_res.fog_density = fog_d * (1.6 if on else 1.0)
 	# passing showers in the distance on sunny days (rain visual only)
 
@@ -1863,15 +1644,15 @@ func _process(delta: float) -> void:
 func set_harvest_mode(field: String) -> void:
 	harvest_field = field
 	harvest_root.visible = field != ""
+	for old in harvest_root.get_children():
+		harvest_root.remove_child(old)
+		old.queue_free()
 	if field == "":
 		jentuai.visible = false
 		return
 	var c: Vector3 = Data.FIELDS[field]["center"]
 	var collect := Data.field_collect_pos(field)
 	var stack := Data.field_stack_pos(field)
-	# clear old children
-	for ch in harvest_root.get_children():
-		ch.queue_free()
 	# collection point: table with sacks + flag
 	var mb := MK.MB.new()
 	mb.box(collect + Vector3(0, 0.3, 0.9), Vector3(3.0, 0.12, 1.6), MK.col(0x9a7a52), 0.0, MK.col(0xb08c60))
@@ -1920,20 +1701,20 @@ func set_harvest_carry(on: bool, stacked: int = 0, picked: int = 0) -> void:
 		harvest_root.add_child(stack_node)
 	for ch in stack_node.get_children():
 		ch.queue_free()
-	var mb := MK.MB.new()
 	for i in stacked:
-		mb.box(stack + Vector3(-1.2 + i * 0.8, 0.45, 0.9), Vector3(0.66, 0.62, 0.52), MK.col(0xd9c08a), float(i) * 0.2)
-		mb.box(stack + Vector3(-1.2 + i * 0.8, 0.78, 0.9), Vector3(0.24, 0.1, 0.2), MK.col(0xb89a63), float(i) * 0.2)
-	mb.commit(stack_node, "StackMesh")
+		MK.model(stack_node,"guni",stack+Vector3(-.65+i*.65,.12,.9))
+	var collect := Data.field_collect_pos(field)
+	for i in range(picked,3):
+		MK.model(stack_node,"guni",collect+Vector3(-.65+i*.65,.36,.9))
 
 func tick_harvest_anim(delta: float) -> void:
 	if not jentuai.visible:
 		return
-	var t := fmod(time * 1.0 + 0.0, 12.0) / 12.0
+	var t := fmod(time, 36.0) / 36.0
 	var x0: float = jentuai.get_meta("lane_x0", 0.0)
 	var x1: float = jentuai.get_meta("lane_x1", 0.0)
 	var lz: float = jentuai.get_meta("lane_z", 0.0)
 	var dir := 1.0 if t < 0.5 else -1.0
 	var f := (t * 2.0) if t < 0.5 else (2.0 - t * 2.0)
 	jentuai.position = Vector3(lerpf(x0, x1, f), 0.02 + sin(time * 14.0) * 0.012, lz)
-	jentuai.rotation.y = PI * 0.5 * dir
+	jentuai.rotation.y = -PI * 0.5 * dir

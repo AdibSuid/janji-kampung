@@ -18,7 +18,10 @@ const GLASS := Color(0.07, 0.11, 0.105, 0.86)
 static func sb(bg: Color, radius: int = 16, border: int = 0, border_col: Color = Color(0, 0, 0, 0), pad: int = 0, shadow: bool = false) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
-	s.set_corner_radius_all(radius)
+	s.set_corner_radius_all(mini(4,radius))
+	if radius>12:
+		s.corner_radius_bottom_right = 13
+		s.corner_radius_top_left = 13
 	s.set_border_width_all(border)
 	s.border_color = border_col
 	s.set_content_margin_all(pad)
@@ -36,11 +39,20 @@ static func panel(bg: Color = CREAM, radius: int = 18, border: int = 0, border_c
 
 static func label(text: String, size: int = 22, color: Color = INK) -> Label:
 	var l := Label.new()
+	if size>=26:
+		l.add_theme_font_override("font",weight(.47))
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
+
+static func weight(strength: float, tracking: int = 0) -> FontVariation:
+	var font := FontVariation.new()
+	font.base_font = ThemeDB.fallback_font
+	font.variation_embolden = strength
+	font.spacing_glyph = tracking
+	return font
 
 static func label_outline(text: String, size: int = 22, color: Color = CREAM, outline: int = 6, outline_col: Color = Color(0.06, 0.09, 0.09, 0.85)) -> Label:
 	var l := label(text, size, color)
@@ -51,6 +63,7 @@ static func label_outline(text: String, size: int = 22, color: Color = CREAM, ou
 static func button(text: String, size: int = 24, kind: String = "primary", min_h: int = 54, wrap: bool = false) -> Button:
 	var b := Button.new()
 	b.text = text
+	b.add_theme_font_override("font", weight(.31))
 	b.add_theme_font_size_override("font_size", size)
 	b.custom_minimum_size = Vector2(0, min_h)
 	b.focus_mode = Control.FOCUS_NONE
@@ -92,8 +105,8 @@ static func button(text: String, size: int = 24, kind: String = "primary", min_h
 
 static func _btn_sb(bg: Color, border: int, bcol: Color) -> StyleBoxFlat:
 	var s := sb(bg, 14, border, bcol, 0)
-	s.content_margin_left = 20
-	s.content_margin_right = 20
+	s.content_margin_left = 15
+	s.content_margin_right = 15
 	s.content_margin_top = 6
 	s.content_margin_bottom = 6
 	return s

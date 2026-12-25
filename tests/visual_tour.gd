@@ -65,7 +65,7 @@ func advance_until_choices(max_steps: int = 12) -> void:
 
 func _run() -> void:
 	var test_save := ProjectSettings.globalize_path("user://test_tour_save.json")
-	for suffix in ["", ".bak.json", ".tmp.json"]:
+	for suffix in [".json", ".bak.json", ".tmp.json"]:
 		if FileAccess.file_exists(test_save.replace(".json", suffix)):
 			DirAccess.remove_absolute(test_save.replace(".json", suffix))
 	await wait(3)
@@ -84,7 +84,9 @@ func _run() -> void:
 	await run_activity_shots()
 	await run_other_screens()
 	await run_world_tour()
+	await run_upgrades()
 	print("[tour] DONE")
+	await preload("res://tests/mixer.gd").drain(main)
 	quit(0)
 
 func run_day1_route() -> void:
@@ -122,7 +124,6 @@ func run_day1_route() -> void:
 	await wait(10)
 	await shot("09_zaleha_accepted")
 	await advance_until_choices()
-	finish_rest()
 	await finish_dialogue()
 	await wait(6)
 	say("promise: %s trust=%d bag=%s" % [str(main.gs.promises), main.gs.npc_trust["NPC_ZALEHA"], str(main.gs.bag)])
@@ -260,9 +261,6 @@ func run_day1_route() -> void:
 	await finish_dialogue()
 	await wait(4)
 
-func finish_rest() -> void:
-	pass
-
 func run_activity_shots() -> void:
 	# ---- rubber tapping (day 3, dry)
 	main.gs.set_stamp(Rules.stamp(3, 7, 30))
@@ -364,6 +362,8 @@ func run_activity_shots() -> void:
 	main.dialogue.choose(0)
 	await wait(14)
 	await shot("84_harvest_start")
+	await tp(main.world.jentuai.position + Vector3(1.8,0,6),0.)
+	await shot("84b_jentuai")
 	await tp(Data.field_collect_pos("A") + Vector3(0.6, 0, 1.9), 0.0)
 	await shot("85_harvest_collect")
 	main._refresh_actions()
@@ -440,6 +440,10 @@ func run_world_tour() -> void:
 	await tp(Vector3(-40.0, 0, 139.0), 0.6)
 	await secs(0.3)
 	await shot("52_bendang")
+	await tp(Vector3(-51,0,141.8),PI)
+	await shot("52b_padi")
+	await tp(Vector3(-127.2,0,2.3),.48)
+	await shot("52c_serambi")
 	# sunset & night at kedai
 	main.gs.set_stamp(Rules.stamp(3, 18, 30))
 	main.world.refresh_npc_slots(main.gs)
@@ -453,6 +457,8 @@ func run_world_tour() -> void:
 	await tp(Vector3(26.0, 0, 8.0), PI)
 	await secs(0.3)
 	await shot("54_night_warung")
+	await tp(Vector3(26,0,1.1),PI)
+	await shot("54b_warung_lane")
 	# pekan & kenduri day 21 12:30
 	main.gs.set_stamp(Rules.stamp(21, 12, 30))
 	main.world.refresh_npc_slots(main.gs)
@@ -470,6 +476,8 @@ func run_world_tour() -> void:
 	await tp(Vector3(128.0, 0, 295.0), PI)
 	await secs(0.3)
 	await shot("56_pasar_malam")
+	await tp(Vector3(125.6,0,305.65),PI*.5-.46)
+	await shot("56b_gerai")
 	# grove: rubber day 3 dry
 	main.gs.set_stamp(Rules.stamp(3, 7, 30))
 	main.world.refresh_npc_slots(main.gs)
@@ -511,3 +519,44 @@ func run_world_tour() -> void:
 	await tp(Vector3(128.0, 0, 262.0), PI)
 	await secs(0.3)
 	await shot("63_pekan")
+
+func run_upgrades() -> void:
+	main.gs.set_stamp(Rules.stamp(3,8,30))
+	main.world.refresh_npc_slots(main.gs)
+	main.world.sync_state(main.gs,true)
+	await tp(Vector3(10.1,0,-.15),0.)
+	main._do_listen()
+	main._talk("NPC_DIN")
+	await advance_until_choices()
+	await shot("90_din")
+	for i in main.dialogue.block.choices.size():
+		if main.dialogue.block.choices[i].text=="Balang jeruk":
+			main.dialogue.choose(i)
+			await advance_until_choices()
+			main.dialogue.choose(0)
+			await advance_until_choices()
+			await shot("91_confirm")
+			main.dialogue.choose(0)
+			break
+	await finish_dialogue()
+	main._toggle_panel("ledger")
+	await wait(8)
+	await shot("92_promises")
+	main.panels.ledger.tab="jiran"
+	main.panels.ledger._refresh()
+	await wait(8)
+	await shot("93_jiran")
+	main.panels.ledger.hide_panel()
+	for kind: String in ["bike","kapcai"]:
+		main._place_vehicle(kind,Vector3(-90,0,1.1),-PI*.5)
+		main._start_ride(kind)
+		main.cam.yaw = .05
+		await wait(25)
+		await shot("94_"+kind)
+		main._stop_riding(true)
+		main._place_vehicle(kind,Data.HOME_PARKING,PI*.5)
+
+	await tp(Vector3(-125,0,5),0.)
+	main._on_action_pressed("ayam")
+	await wait(55)
+	await shot("95_ayam")
