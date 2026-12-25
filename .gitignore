@@ -21,5 +21,6 @@ android/build/.cxx/
 *-keystore.properties
 keystore.properties
 
-# Godot importer sidecar for store assets (only game/icon.svg needs its .import in git)
+# Godot importer sidecars for docs/store (those folders carry a .gdignore; only game/ and icon.svg are imported)
+docs/**/*.import
 store/**/*.import
