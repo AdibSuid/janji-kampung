@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Janji Kampung</title>
+<style>
+  :root { --teal:#264b49; --teal2:#2f7d74; --curry:#f2c14e; --cream:#f6edd9; --ink:#26231f; --sambal:#b83a2e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: linear-gradient(180deg, #16332f 0%, #3d6b66 55%, #c9a23a 56%, #3f6b34 100%); min-height:100vh; color:var(--ink); }
+  main { max-width: 760px; margin: 0 auto; padding: 56px 20px 60px; }
+  .card { background: var(--cream); border-radius: 22px; padding: 34px 32px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  .kicker { color: #8a6412; font-weight: 700; letter-spacing: .08em; font-size: 13px; text-transform: uppercase; }
+  h1 { margin: 6px 0 4px; font-size: 44px; line-height: 1.05; color: var(--teal); letter-spacing: .01em; }
+  h1 span { color: var(--sambal); }
+  .tag { font-size: 18px; color: #4a463f; margin: 10px 0 22px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
+  a.btn { display: inline-block; text-decoration: none; font-weight: 700; font-size: 16px; padding: 12px 18px; border-radius: 12px; }
+  .primary { background: var(--teal2); color: var(--cream); }
+  .secondary { background: #fff; color: var(--teal); border: 2px solid var(--teal); }
+  .meta { font-size: 14px; color: #5d584f; margin-top: 26px; line-height: 1.6; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .chip { background: var(--teal); color: var(--cream); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+  footer { text-align: center; color: #e9e1cd; font-size: 13px; margin-top: 26px; text-shadow: 0 1px 2px rgba(0,0,0,.4); }
+  a { color: var(--teal2); }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <div class="kicker">Simulasi kehidupan kampung · Kedah</div>
+    <h1>JANJI <span>KAMPUNG</span></h1>
+    <p class="tag">Satu pagi selepas hujan. Satu janji yang Mat sendiri pilih untuk pegang.</p>
+    <p>Simulasi kehidupan kampung Kedah dalam 3D gaya low-poly: berjalan dari rumah ke kedai, titi, bendang dan pekan; berbual dengan jiran; memancing, menoreh getah dan menuai padi; dan menentukan sendiri janji mana yang mahu ditepati. Main luar talian, tanpa iklan, tanpa pembelian dalam aplikasi.</p>
+    <div class="chips">
+      <span class="chip">Android · Bahasa Melayu</span>
+      <span class="chip">Luar talian</span>
+      <span class="chip">Tanpa iklan</span>
+      <span class="chip">Tanpa pengumpulan data</span>
+    </div>
+    <div class="row">
+      <a class="btn primary" href="privacy/">Dasar Privasi · Privacy Policy</a>
+      <a class="btn secondary" href="https://github.com/AdibSuid/janji-kampung">GitHub</a>
+      <a class="btn secondary" href="https://github.com/AdibSuid/janji-kampung/releases">Releases</a>
+    </div>
+    <p class="meta">Janji Kampung is an offline single-player game for Android (package <code>com.bagogoat.janjikampung</code>). The app collects no personal data — see the <a href="privacy/">privacy policy</a>. Kampung, watak dan cerita adalah rekaan.</p>
+  </div>
+  <footer>© 2026 Janji Kampung · Dibina dengan Godot 4</footer>
+</main>
+</body>
+</html>
