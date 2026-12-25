@@ -101,7 +101,7 @@ func _layout() -> void:
 	var h := minf(vs.y - safe.y - safe.w - 150.0, 600.0)
 	var top := safe.y + 70.0 + maxf((vs.y - safe.y - safe.w - 90.0 - h) * 0.5, 0.0)
 	stage = Rect2(vs.x * 0.5 - w * 0.5, minf(top, vs.y - safe.w - h - 70.0), w, h)
-	batal_rect = Rect2(vs.x - safe.z - 150, safe.y + 14, 132, 50)
+	batal_rect = Rect2(vs.x - safe.z - 178, safe.y + 14, 132, 50)
 	zone_c = Vector2(stage.position.x + stage.size.x * 0.68, stage.position.y + stage.size.y * 0.46)
 	zone_r = 110.0
 	rod_c = Vector2(stage.position.x + 120, stage.position.y + stage.size.y - 110)
@@ -131,6 +131,11 @@ func _finish(result: Dictionary) -> void:
 		return
 	deactivate()
 	finished.emit(result)
+
+## Android Back while an activity overlay is open behaves exactly like tapping "Batal".
+func back_cancel() -> void:
+	if active:
+		_batal_requested()
 
 func _batal_requested() -> void:
 	match mode:

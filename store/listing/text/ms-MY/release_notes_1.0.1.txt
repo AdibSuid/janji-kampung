@@ -1,0 +1,4 @@
+Pembaikan penting — aplikasi tidak lagi tertutup sendiri.
+• Dibetulkan punca aplikasi tertutup beberapa saat selepas dibuka di telefon Android (ralat audio ketika gelung bunyi latar dimainkan).
+• Butang Kembali Android tidak lagi menutup aplikasi: ia menavigasi menu atau menjeda permainan, dan sentuhan yang bermula di tepi skrin tidak lagi mengganggu permainan.
+• Butang tindakan dan butang Batal dialihkan sedikit ke dalam daripada tepi skrin.

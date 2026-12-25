@@ -1,0 +1,4 @@
+Important fix — the app no longer closes by itself.
+• Fixed the crash that closed the app a few seconds after launch on Android phones (an audio error while the looping ambience sounds played).
+• The Android Back button/gesture no longer closes the app: it steps back through menus or pauses the game, and touches that start at the screen edge no longer interrupt play.
+• Action buttons and the Cancel button moved slightly inward from the screen edges.

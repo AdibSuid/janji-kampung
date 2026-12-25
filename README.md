@@ -14,11 +14,11 @@ Everything in the project is original and generated locally: low-poly meshes are
 | Milestones R0, A1–A4, B1–B8 | Implemented and verified on desktop / headless (see `docs/PROGRESS.md`, `docs/TEST_REPORT.md`) |
 | Rules tests | 43/43 pass (unchanged `game/core/kampung_rules.gd`) |
 | Simulation tests | 352/352 pass |
-| Main-scene integration tests | 401/401 pass (real scene, real input events, save/load, day-21 kenduri) |
+| Main-scene integration tests | 480/480 pass (real scene, real input events, save/load, day-21 kenduri, audio-loop safety, Android Back navigation) |
 | Visual tour | 75 screenshots captured from the real game (copy in `docs/screenshots/`) |
 | Android debug APK | Exported, signed and signature-verified: `builds/JanjiKampung-debug.apk` (28.7 MB, arm64-v8a, `com.bagogoat.janjikampung`) |
-| Google Play release | Signed release AAB + APK built and verified with the upload key: `releases/janjikampung-v1.0.0-code1.aab` / `.apk`. Store listing assets in `store/listing/`, Console guide in `docs/PLAY_STORE_RELEASE.md`. **Upload in Play Console is manual** (no Play API credentials here, same as AskDoc). |
-| On-device Android tests | **Not performed** — no Android device or emulator is attached to this machine (see Blockers) |
+| Google Play release | **v1.0.1 (code 2)** — launch-crash hotfix. Signed release AAB + APK built and verified with the upload key: `releases/janjikampung-v1.0.1-code2.aab` / `.apk`. (v1.0.0 / code 1, which closed itself after a few seconds on Android, is superseded — see `docs/TEST_REPORT.md` §4.) Store listing assets in `store/listing/`, Console guide in `docs/PLAY_STORE_RELEASE.md`. **Upload in Play Console is manual** (no Play API credentials here, same as AskDoc). |
+| Android emulator validation | v1.0.1 release APK ran 60+ s on an Android 15 arm64 emulator with 0 crashes (v1.0.0 crashed in ~2 s every time) and survived Back key/edge swipe. Visual gameplay and FPS on a physical device remain **not performed** (no device attached; emulator Vulkan could not present frames). |
 
 ## Requirements
 
@@ -92,7 +92,7 @@ godot --headless --path . --script tests/test_rules.gd
 # 2. Simulation core — 352 checks (clock, promises, notes, inventory, vehicles, activities, day-21 guard, save/backup/checksum, RNG persistence)
 godot --headless --path . --script tests/test_systems.gd
 
-# 3. Full main-scene integration — 401 checks (real world/player/HUD/dialogue/overlay/panels,
+# 3. Full main-scene integration — 480 checks (real world/player/HUD/dialogue/overlay/panels,
 #    raw multi-touch + mouse events pushed through the viewport, four first-trip routes,
 #    activities, vehicles, shops, interruption rollback, kenduri, settings, overwrite protection)
 godot --headless --fixed-fps 60 --path . -s tests/test_integration.gd
@@ -147,15 +147,15 @@ The release is built exactly like AskDoc's: a release **AAB signed with an uploa
 bash tools/setup_upload_key.sh
 
 # Build release artifacts: signed AAB for Play + signed APK for sideload/testing, with verification.
-tools/export_play.sh 1.0.0 1        # versionName, versionCode (increase code on every upload)
-# -> releases/janjikampung-v1.0.0-code1.aab   upload this in Play Console
-# -> releases/janjikampung-v1.0.0-code1.apk
+tools/export_play.sh 1.0.1 2        # versionName, versionCode (increase code on every upload)
+# -> releases/janjikampung-v1.0.1-code2.aab   upload this in Play Console
+# -> releases/janjikampung-v1.0.1-code2.apk
 ```
 
 - `tools/export_play.sh` reads `~/.android-keys/janjikampung-keystore.properties` (override with `JANJIKAMPUNG_KEYSTORE_PROPS`) and passes the keystore to Godot only via `GODOT_ANDROID_KEYSTORE_RELEASE_PATH / _USER / _PASSWORD`. No password is written into project files.
 - Upload key certificate (must match Play Console → App integrity → Upload key certificate): **SHA-1** `6A:E6:A5:01:AF:C9:2F:C1:2A:6D:13:6C:5D:57:71:F3:1E:DA:18:A8`, **SHA-256** `D3:C6:DD:CD:00:B1:76:2A:D0:22:71:63:D1:11:C3:5A:05:D0:F2:B7:E8:F9:18:C1:72:1B:39:B2:51:49:EE:40`.
 - Store assets: `store/listing/icon_512.png`, `feature_graphic_1024x500.png`, `screenshots/phone/` (8), `text/ms-MY` + `text/en-US`. The privacy policy is `docs/privacy/index.html`, published by GitHub Pages at **https://adibsuid.github.io/janji-kampung/privacy/**. Regenerate graphics with `python3 tools/make_store_assets.py` after a new visual tour.
-- Source repository: **https://github.com/AdibSuid/janji-kampung** (public). `releases/` and `builds/` are git-ignored; the signed AAB/APK are attached to the GitHub Release `v1.0.0`.
+- Source repository: **https://github.com/AdibSuid/janji-kampung** (public). `releases/` and `builds/` are git-ignored; the signed AAB/APK are attached to the GitHub Releases `v1.0.0` and `v1.0.1`.
 - The keystore backup zip's password is not stored anywhere in the project — keep it in your password manager together with the zip.
 
 ## Project layout
@@ -164,7 +164,7 @@ tools/export_play.sh 1.0.0 1        # versionName, versionCode (increase code on
 project.godot               Godot 4.7 project (Mobile renderer, 1280×720 canvas, sensor-landscape, no autoloads)
 export_presets.cfg          Android Debug, Android Release (Play Store / AAB), Android Release (APK sideload) presets
 android/                    Godot Android build template installed in-project (needed for Gradle AAB builds)
-releases/                   Signed release artifacts for Google Play (janjikampung-v1.0.0-code1.aab / .apk)
+releases/                   Signed release artifacts for Google Play (latest: janjikampung-v1.0.1-code2.aab / .apk; v1.0.0 kept for history)
 store/                      Google Play listing assets (icon 512, feature graphic, screenshots, texts)
 docs/privacy/index.html     Privacy policy, served by GitHub Pages (Settings → Pages → main /docs)
 tools/                      export_play.sh, setup_upload_key.sh, make_store_assets.py, make_store_assets.py
@@ -244,6 +244,7 @@ These were minor ambiguities resolved conservatively; all live in data tables or
 
 - **Android device gameplay is unverified.** No physical device or emulator is attached (see `docs/TEST_REPORT.md` → Blockers). The APK exports, signs and verifies; installation, launch, touch feel, save behaviour across app kills, audio and real-device frame rate still need a device run.
 - Frame rate was measured on the desktop (Apple M5 Pro, Metal, Mobile renderer) only; the 30 FPS mid-range Android target must be confirmed on target hardware. Primitive counts are kept modest (≈ 100–135 k primitives, 87–180 draw calls per frame) with MultiMeshes for rice and vegetation.
+- **v1.0.0 launch crash (fixed in v1.0.1):** the first upload (code 1) closed itself a few seconds after opening on Android. Cause: the synthesised looping audio streams had `AudioStreamWAV.loop_end` equal to the sample count, which makes Godot 4.7.2's Android mixer read past the buffer and crash (`SIGSEGV` in the AudioTrack thread; upstream `godotengine/godot#126555`). v1.0.1 keeps `loop_end` strictly inside the sample data, and also disables `quit_on_go_back` (Android Back/edge-swipe gestures no longer close the app) and moves edge controls inward. Upload `releases/janjikampung-v1.0.1-code2.aab` (versionCode 2) to supersede code 1.
 - The release AAB has **not been uploaded to Play Console** — that step is manual and uses your Play account (no Play Developer API credentials exist on this machine). The `com.bagogoat.janjikampung` package ID and the upload keystore are permanent once the first AAB is uploaded.
 - Audio is synthesised and plays without script errors, but was not auditioned by ear in this environment.
 - No gamepad bindings (not required by the design).

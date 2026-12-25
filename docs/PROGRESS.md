@@ -18,18 +18,18 @@
 | B7 | Attend kenduri with either contribution or none. Early sleep cannot skip the event. Continue on day 22. | **Implemented & verified** · device run pending | Integration: early sleep day 21 → stop at 18:00 → welcome → attendance saved once → pending sleep resumes → day 22 07:00 with cash/bag/upgrades/memories intact; reload at interruption; auto-sleep at 23:00 path; voluntary attendance from 12:00 stays on day 21; fish + setup contributions change the event line; no second welcome; day-22 fishing available. Systems: repeated guard tests. |
 | B8 | Polish, accessibility, regression tests, profiling, debug APK, test notes and run instructions. | **Done on desktop; device profiling pending** | Settings (11 options) applied live & persisted; settings/guide/wake/confirm screens; test report (`docs/TEST_REPORT.md`), asset credits, README, 75-shot visual tour, desktop perf probe (530–675 FPS uncapped, 87–180 draw calls), debug APK exported & verified. On-device FPS not measured. |
 
-| Play | Play Store release prepared (mirrors the AskDoc release): upload key outside repo, encrypted backup, signed AAB + APK, listing assets, privacy policy, Console guide. Play Console upload is manual and still to do. | **Build & verification done; upload pending (manual in Play Console)** | `releases/janjikampung-v1.0.0-code1.aab` (26.9 MB, SHA-256 `7e9fd12b…ef5e`) and `.apk` (78.2 MB), signed with upload key `CN=Janji Kampung` (SHA-1 `6A:E6:A5:…:18:A8`), `jarsigner`/`apksigner` verified; release APK: `com.bagogoat.janjikampung` 1.0.0 (1), minSdk 29, targetSdk 36, not debuggable, no permissions. Key: `~/.android-keys/janjikampung-upload.jks`; backup `~/Documents/janjikampung-keystore-backup.zip`. Listing: `store/listing/` (icon 512, feature graphic 1024×500, 8 screenshots, ms-MY + en-US texts), `docs/privacy/index.html` (GitHub Pages: https://adibsuid.github.io/janji-kampung/privacy/). Guide: `docs/PLAY_STORE_RELEASE.md`. Scripts: `tools/setup_upload_key.sh`, `tools/export_play.sh <ver> <code>`. |
+| Play | Play Store release: upload key outside repo, encrypted backup, signed AAB + APK, listing assets, privacy policy at https://adibsuid.github.io/janji-kampung/privacy/, Console guide. Owner uploaded **v1.0.0 (code 1)** to Closed testing; it closed itself after a few seconds on Android. **Fixed in v1.0.1 (code 2)**: confirmed root cause on an Android 15 emulator (looping WAV `loop_end == frames` → SIGSEGV in AudioTrack thread, godotengine/godot#126555), fixed `loop_end = frames - 1`, stopped Back/edge-swipe from exiting the app, added regression tests. | **v1.0.1 built, signed and emulator-verified; owner to upload code 2 to supersede code 1; physical-device gameplay still pending** | `releases/janjikampung-v1.0.1-code2.aab` (26 869 177 B, SHA-256 `ea27f017…fb41`) + `.apk`; emulator: v1.0.1 release APK alive 60+ s, 0 crashes, Back/edge-swipe safe (v1.0.0: SIGSEGV in ~2 s). Tests: rules 43/43, systems 352/352, integration **480/480** (incl. `test_audio_stream_safety`, `test_android_back_navigation`). Details: `docs/TEST_REPORT.md` §4. |
 
 ## Evidence commands (run from the project root)
 
 ```sh
 godot --headless --path . --script tests/test_rules.gd                     # 43/43, exit 0
 godot --headless --path . --script tests/test_systems.gd                   # 352/352, exit 0
-godot --headless --fixed-fps 60 --path . -s tests/test_integration.gd      # 401/401, exit 0
+godot --headless --fixed-fps 60 --path . -s tests/test_integration.gd      # 480/480, exit 0
 godot --path . --resolution 1280x720 -s tests/visual_tour.gd -- /tmp/jk_tour   # 75 PNGs
 godot --path . --resolution 1280x720 --disable-vsync -s tests/perf_probe.gd   # desktop fps table
 godot --headless --path . --export-debug "Android Debug" builds/JanjiKampung-debug.apk
-tools/export_play.sh 1.0.0 1        # signed Play AAB + release APK -> releases/, verified
+tools/export_play.sh 1.0.1 2        # signed Play AAB + release APK -> releases/, verified
 ```
 
 ## Checkpoints saved during this build
@@ -41,9 +41,10 @@ tools/export_play.sh 1.0.0 1        # signed Play AAB + release APK -> releases/
 5. First-trip route verified end to end (visual tour + integration).
 6. Activity checkpoint: rubber tapping; fruit gathering; sawit picking & load; takraw.
 7. Activity checkpoint: paddy harvest with Suri (free-roam lift/place, cancel).
-8. Version 1.0 regression: rules 43/43, systems 352/352, integration 401/401, perf probe, Android debug APK export + signature verification.
+8. Version 1.0 regression: rules 43/43, systems 352/352, integration 401/401 (480/480 after the v1.0.1 tests were added), perf probe, Android debug APK export + signature verification.
 9. Documentation: README, TEST_REPORT, ASSET_CREDITS, PROGRESS, CONTINUE_HERE, screenshots.
-10. Google Play release: upload key created (outside repo) + encrypted backup, upload-key-signed AAB and release APK built and verified (`releases/`), listing assets + texts + privacy policy + Play Console guide (`docs/PLAY_STORE_RELEASE.md`).
+10. Google Play release: upload key created (outside repo) + encrypted backup, upload-key-signed AAB and release APK built and verified (`releases/`), listing assets + texts + privacy policy + Play Console guide (`docs/PLAY_STORE_RELEASE.md`). Privacy policy + landing page published on GitHub Pages (public repo AdibSuid/janji-kampung).
+11. v1.0.1 hotfix: launch crash reproduced on Android 15 emulator (SIGSEGV in AudioTrack thread from looping WAV `loop_end == frames`), fixed in `game/audio/audio_manager.gd` (`loop_end = frames - 1`), Android Back/edge-swipe no longer exits the app, edge controls moved inward, 480 integration checks, release v1.0.1 (code 2) built + signed + emulator-verified.
 
 ## Outstanding (manual)
 

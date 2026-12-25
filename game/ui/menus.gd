@@ -85,6 +85,7 @@ func show_title(peek: Dictionary, p_text_scale: float = 1.0) -> void:
 	var margin := MarginContainer.new()
 	UK.full_rect(margin)
 	margin.add_theme_constant_override("margin_left", int(64 + safe.x))
+	margin.add_theme_constant_override("margin_right", int(46 + safe.z))
 	margin.add_theme_constant_override("margin_top", int(26 + safe.y))
 	margin.add_theme_constant_override("margin_bottom", int(26 + safe.w))
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE

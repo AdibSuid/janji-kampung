@@ -2063,12 +2063,92 @@ func _autosave(announce: bool = false) -> bool:
 	return ok
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		# Android hardware/gesture Back. "quit_on_go_back" is turned off in project.godot, so the
+		# system back gesture can never close the app; the request is handled as navigation here.
+		_on_back_requested()
+		return
 	if disable_focus_pause:
 		return
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_on_app_background()
 	elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
 		_on_app_resume()
+
+## Android Back button / back gesture: step back through menus and activities; never quit the app.
+func _on_back_requested() -> void:
+	if screen == "title":
+		match menus.mode:
+			"settings", "guide":
+				menus.show_title(save.peek(), _title_text_scale())
+			"confirm":
+				_back_cancel_confirm()
+		return
+	if backgrounded:
+		return
+	if menus.is_open() or active_modal == "pause":
+		_back_from_pause_layer()
+		return
+	if overlay.active:
+		overlay.back_cancel()
+		return
+	if harvest_active:
+		_finish_harvest(false)
+		return
+	if dialogue.is_open() or kenduri_event:
+		return
+	match active_modal:
+		"ledger", "bag", "map":
+			_close_panel(active_modal)
+			return
+		"shop", "cargo":
+			if panels.has(active_modal):
+				panels[active_modal].hide_panel()
+			return
+		"wake":
+			_on_wake_dismissed()
+			return
+		"confirm":
+			_back_cancel_confirm()
+			return
+	if active_modal == "":
+		# Free gameplay: the stick and camera are dragged from the screen edges, and on gesture
+		# navigation devices an inward swipe from a screen edge is Android's Back gesture.
+		# Ignore those so a thumb sliding in from the edge never interrupts play; a deliberate
+		# Back press (hardware / 3-button navigation, or a gesture with no finger at the edge) pauses.
+		if hud.recent_edge_touch():
+			return
+		_open_pause()
+
+func _title_text_scale() -> float:
+	return float(gs.settings.get("text_size", 1.0))
+
+func _back_cancel_confirm() -> void:
+	menus.hide_all()
+	menus.confirm_result.emit(false)
+	if screen == "playing" and active_modal == "" and not menus.is_open():
+		_open_pause()
+
+func _back_from_pause_layer() -> void:
+	match menus.mode:
+		"pause":
+			_on_pause_action("resume")
+		"settings":
+			if menus.settings_back_to_pause:
+				menus.show_pause(false)
+			else:
+				menus.show_title(save.peek(), _title_text_scale())
+		"guide":
+			if menus._guide_back == "pause":
+				menus.show_pause(false)
+			else:
+				menus.show_title(save.peek(), _title_text_scale())
+		"confirm":
+			_back_cancel_confirm()
+		"wake":
+			_on_wake_dismissed()
+		_:
+			pass
 
 func _on_app_background() -> void:
 	if screen != "playing" or backgrounded:

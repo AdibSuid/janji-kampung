@@ -13,6 +13,7 @@ boot_splash/bg_color=Color(0.149, 0.204, 0.196, 1)
 boot_splash/show_image=false
 config/icon="res://icon.svg"
 run/max_fps=60
+config/quit_on_go_back=false
 
 [audio]
 

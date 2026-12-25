@@ -22,7 +22,7 @@ Results below are kept separate: **headless automated** vs **windowed desktop** 
 | --- | --- |
 | `godot --headless --path . --script tests/test_rules.gd` | **Kampung rules: 43/43 checks passed** — starter `game/core/kampung_rules.gd` and `tests/test_rules.gd` unchanged |
 | `godot --headless --path . --script tests/test_systems.gd` | **Janji Kampung systems: 352/352 checks passed** |
-| `godot --headless --fixed-fps 60 --path . -s tests/test_integration.gd` | **Janji Kampung integration: 401/401 checks passed** |
+| `godot --headless --fixed-fps 60 --path . -s tests/test_integration.gd` | **Janji Kampung integration: 480/480 checks passed** (401 before the v1.0.1 audio-loop-safety and Back-navigation tests were added) |
 
 Exit codes for the three commands: `0`, `0`, `0` (verified with `echo $?`). Test-only save prefixes (`user://test_*`) are deleted by the tests; the player's real slot is never read or written by any test.
 
@@ -41,7 +41,7 @@ Exit codes for the three commands: `0`, `0`, `0` (verified with `echo $?`). Test
 - Interruption persistence through save/load (pending event, attendance saved, resume to day 22, no double attendance).
 - RM0 survival (cannot buy meal; can roll a cast, sell a fish for RM3), fishing-spot eligibility (high-water sungai empty, parit day 1 vs day 3, tali air, anak sungai).
 
-### What `tests/test_integration.gd` (401 checks) covers
+### What `tests/test_integration.gd` (480 checks) covers
 
 Drives the real `game/main.tscn` (world, player physics, camera, HUD, dialogue box, activity overlay, panels, menus, save) at a fixed 60 fps step in headless mode.
 
@@ -61,6 +61,7 @@ Drives the real `game/main.tscn` (world, player physics, camera, HUD, dialogue b
 - **Contributions**: day 16 Timah at home → two fish handed over (bag updated), setup pledge; day 21 sleep → setup overlay first (attendance not yet recorded), 3 taps → setup done → welcome mentions both ("Ikan dan tenaga") → day 22.
 - **Pasar malam & settings**: open day 18 19:00, stall action → pasar shop panel, closed day 19; settings apply live (large buttons, swap regions, shadows, slow tension, reduced motion); overwrite protection: new game with an existing save shows a confirm, cancel keeps title/save, confirm starts fresh; direction marker and tutorial hints can be disabled.
 - **Raw input events** (pushed through the viewport with `Viewport.push_input`): finger 0 joystick drives movement; finger 1 drags the camera region simultaneously while movement continues; finger 2 taps a context action button without cancelling movement and starts fishing; releases clear state; emulated mouse events from touch (`device == -1`) are ignored by raw handlers; desktop mouse drag rotates the camera; keyboard/axis fallback moves Mat.
+- **Audio loop safety & Android Back navigation (added in v1.0.1)**: every looping `AudioStreamWAV` has `loop_begin = 0` and `0 < loop_end < frames`, every one-shot has looping disabled, `quit_on_go_back` is off; Back in gameplay opens pause, a Back request right after a touch that started in the screen-edge band is ignored, Back closes Ledger/Bag/Map/Shop/Cargo, returns from Settings/Guide to Pause, resumes Pause, leaves dialogue untouched, cancels activities like **Batal** (fishing +10 min), never quits the title screen, cancels the overwrite confirm; action buttons and **Batal** sit clear of the right screen edge.
 - **Map/recovery/shortcuts/dialogue variants**: batas gate closed on high water (physics blocks), open for walkers on normal water (physics crosses), open visual bund, blocks vehicles; **Kembali ke jalan** moves Mat to the nearest parking point, costs +10 min, loses nothing; **Panggil basikal** at home returns the bike and its cargo, +30 min; bicycle limited to ≤ 2.1 m/s on the surau footpath, kapcai blocked there; dialogue variants built from live state for Timah evening meal invitation (from 18:00), Zaleha shared meal (trust ≥ 1), Timah days 15–20 preparation and contribution choices, Lan takraw invitation, Din rainy shelter lepak, Suri harvest offer, Rahim workshop offer, Lan rainy-day shelter/bengkel lines, rainy schedules at 11:00.
 
 Note on test determinism: the integration test uses the real `GameState.roll_cast` where the outcome is the subject (blocked cast), and substitutes a fixed roll payload for the overlay-timing tests so that landing/no-bite/cancel paths are deterministic. The seeded randomness itself is covered in `test_systems.gd`.
@@ -88,40 +89,84 @@ These are **desktop numbers only** and say nothing about mid-range Android; the 
 
 ## 4. Android
 
-Package ID for every Android build: **`com.bagogoat.janjikampung`** (label "Janji Kampung"), arm64-v8a, landscape (sensor landscape), no `uses-permission` entries (no INTERNET).
+Package ID for every Android build: **`com.bagogoat.janjikampung`** (label "Janji Kampung"), arm64-v8a, landscape, no `uses-permission` entries (no INTERNET).
+
+### 4.1 Release history
+
+| Version | Code | Status |
+| --- | ---: | --- |
+| 1.0.0 | 1 | Uploaded to Closed testing. **Broken on device:** the app opened and closed itself after a few random seconds. Root cause found and fixed (see 4.2). Superseded. |
+| **1.0.1** | **2** | **Hotfix — upload this one.** Same features, launch crash fixed, Android Back/edge-gesture no longer exits the app. Built, signed, verified on an Android 15 arm64 emulator. |
+
+### 4.2 v1.0.1 crash investigation (2026-12-25)
+
+**Symptom (reported from the phone on the Closed testing track):** the game opens, then after a few random seconds the app closes; reopening repeats it.
+
+**Reproduction:** the Android emulator (Pixel 6 AVD, Android 15 / API 35, arm64-v8a, Vulkan) was installed with `adb`, the Android Emulator package and a system image added to the local SDK. Release APK v1.0.0 was installed and launched with `am start`:
+
+- Process died 5 out of 5 launches, 2–12 s after start.
+- Tombstone (`logcat -b crash`): `Fatal signal 11 (SIGSEGV), code 2, in tid <n> (AudioTrack)` — stack: `android::AudioTrackCallback::onMoreData` (`libwilhelm.so`) → `android::AudioTrack::processAudioBuffer` → frames in `libgodot_android.so` (same 5-frame signature every time).
+- An instrumented build writing audio events to a file showed the crash always happened right after `AudioManager._ready` started the three looping ambience players (`ambience` 4.0 s, `rain` 3.0 s, `motor` 1.2 s) — before any one-shot sound had played. Log line: `loop_end=88200 frames=88200`.
+
+**Root cause:** `AudioManager._wav()` created looping `AudioStreamWAV` streams with `loop_begin = 0` and `loop_end = sample_count`. Godot 4.7.2's WAV mixer (`AudioStreamPlaybackWAV::_mix_internal`) does not clamp the loop end to the sample data; when playback reaches the end the Android audio thread reads past the buffer and segfaults. This is the crash tracked upstream as [godotengine/godot#126555](https://github.com/godotengine/godot/issues/126555) (confirmed, reproducible in 4.7.2 and 4.8; hundreds of affected SoCs; not reproducible on desktop Linux/macOS, which is why the desktop tests never saw it).
+
+**A/B verification on the emulator (same AVD, same session):**
+
+| Build | Audio setting | Result |
+| --- | --- | --- |
+| v1.0.0 release APK | `loop_end = frames` (88200) | Killed by `SIGSEGV` in `AudioTrack` thread every launch (~2 s after main loop start) |
+| Instrumented debug (control) | `loop_end = frames` (88200) | Killed by `SIGSEGV` in `AudioTrack` thread within 20 s; crash buffer shows the same stack |
+| Instrumented debug (fix) | `loop_end = frames - 1` (88199) | Alive 35+ s; AudioTrack thread actively mixing (CPU time increasing); no crash entries |
+| **v1.0.1 release APK (code 2)** | `loop_end = frames - 1` | **Alive 60+ s**, 0 crash-buffer entries; survived **3× Back key** and a **left-edge inward swipe** while staying focused; `versionName=1.0.1 versionCode=2` |
+
+**Fix shipped in v1.0.1 (`game/audio/audio_manager.gd`):**
+
+- `w.loop_end = maxi(n - 1, 1)` — the loop stays strictly inside the buffer (one sample skipped at 22 kHz, inaudible). Regression test added: `test_audio_stream_safety()` in `tests/test_integration.gd` asserts every looping stream has `0 < loop_end < frames` and every one-shot has looping disabled.
+- Hardening in the same release (found during the investigation, also a cause of the app "closing by itself" on gesture-navigation phones):
+  - `application/config/quit_on_go_back=false` in `project.godot`. Godot's default makes Android's **Back button / back gesture close the app instantly**, and inward swipes from the left or right screen edge *are* the Back gesture on Android 10+ gesture navigation — exactly where the joystick and camera are dragged.
+  - `main.gd` now handles `NOTIFICATION_WM_GO_BACK_REQUEST`: it closes panels/shop/cargo, behaves like **Batal** in activities, cancels a paddy harvest, steps back out of Settings/Guide/Confirm, returns from the pause menu, and during free play opens the pause menu only for a deliberate Back press — a back request that follows a touch starting in the screen-edge band within 550 ms (i.e. an accidental edge swipe) is ignored.
+  - Layout moved inward from the screen edges: action buttons (52 px gap), **Batal** (44 px gap), joystick default position, and the title screen's right-hand menu card (previously flush with the right edge).
+- Tests: `tests/test_integration.gd` grew from 401 to **480 checks** (new `test_android_back_navigation()` + `test_audio_stream_safety()`); rules 43/43 and systems 352/352 unchanged and passing.
+
+**Emulator limitation (honest note):** on this Mac the Android emulator could not present Godot's Vulkan swapchain (`Couldn't present to Vulkan queue (VkResult error 5)`, black `screencap`), so the title screen and gameplay could not be visually inspected on the emulator. The crash reproduction and fix are verified by process lifetime, crash-buffer analysis and thread activity; visual gameplay, touch feel and FPS still need a physical device pass.
+
+- Emulator used: AVD `jk_phone` (Pixel 6 profile, 1080×2400, Android 15 / API 35 Google APIs arm64-v8a), installed under `~/.android/avd/` with SDK `emulator` 37.3.10 and `system-images;android-35;google_apis;arm64-v8a` in `/opt/homebrew/share/android-commandlinetools` (added for this investigation; not required to build).
+
+### 4.3 Build verification (v1.0.1)
 
 | Step | Result |
 | --- | --- |
-| Debug APK export (`godot --headless --path . --export-debug "Android Debug" builds/JanjiKampung-debug.apk`, prebuilt template) | **Success**, exit 0, signed with the Godot debug keystore. 28 709 620 bytes, SHA-256 `505842cd08f260571bdad058939d0e45ad621db3e1199854ae7006cea0ddb6c4`; minSdk 24, targetSdk 36; debuggable (debug build) |
-| Android build template | `android_source.zip` from the 4.7.2 templates extracted into `android/build/` with `android/.build_version` = `4.7.2.stable` (required for Gradle builds / AAB). ~208 MB, `android/build/build/` intermediates (783 MB) removed after the build |
-| **Play release AAB** (`tools/export_play.sh 1.0.0 1` → `godot --export-release "Android Release (Play Store)"`, Gradle build, upload key via `GODOT_ANDROID_KEYSTORE_RELEASE_*`) | **Success**, exit 0. `releases/janjikampung-v1.0.0-code1.aab`, 26 867 202 bytes, SHA-256 `7e9fd12b9ae1d4881ffb8e2f4e9c8829b3f03bf35d7704ac73c24fa91881ef5e` |
-| AAB signature | `jarsigner -verify` → verified. Signer `CN=Janji Kampung, O=Bag O Goat, C=MY`; SHA-1 `6A:E6:A5:01:AF:C9:2F:C1:2A:6D:13:6C:5D:57:71:F3:1E:DA:18:A8`; SHA-256 `D3:C6:DD:CD:00:B1:76:2A:D0:22:71:63:D1:11:C3:5A:05:D0:F2:B7:E8:F9:18:C1:72:1B:39:B2:51:49:EE:40`. Signed with the upload key generated by `tools/setup_upload_key.sh` (2026-12-25) |
-| AAB contents | Gradle App Bundle with `assetPackInstallTime` install-time asset pack: `assets/game/**` (51 entries: `.gdc` scripts, `main.scn`, bus layout, icon), `assets.sparsepck`, native `libgodot_android.so` (arm64-v8a); manifest strings show `com.bagogoat.janjikampung` and `1.0.0`; no native debug symbols |
-| **Release APK (sideload)** (same script, `"Android Release (APK sideload)"`, same upload key) | **Success**, exit 0. `releases/janjikampung-v1.0.0-code1.apk`, 78 222 812 bytes, SHA-256 `73bd55dffc0e779022173360e5cd9737d47ecdbbfc95b3669ef70af94ffc1793`. `apksigner verify` → verified |
-| Release APK manifest (`aapt2 dump badging`) | package `com.bagogoat.janjikampung`, versionCode 1, versionName 1.0.0, label "Janji Kampung", minSdk 29, targetSdk 36, compileSdk 36, native-code `arm64-v8a`; **not debuggable** (no `application-debuggable`); no `uses-permission` entries |
-| Keystore / secrets hygiene | `~/.android-keys/janjikampung-upload.jks` + `janjikampung-keystore.properties` + `janjikampung-upload-certificate.pem` + `README-BACKUP.txt` live outside the project; encrypted backup `~/Documents/janjikampung-keystore-backup.zip` (4 files). `export_presets.cfg` keystore fields are blank; grep of the whole project for the keystore password → 0 matches; `export_presets.cfg` version fields restored to 1.0.0 / 1 after the build |
-| Store listing assets | `store/listing/icon_512.png` (512×512 RGBA), `feature_graphic_1024x500.png` (1024×500 RGB), `screenshots/phone/` (8 × 1280×720 real captures), `text/ms-MY` + `text/en-US` (title 13 chars, short 67/71 chars, full 2136/2226 chars), `docs/privacy/index.html` (published at https://adibsuid.github.io/janji-kampung/privacy/) — generated by `tools/make_store_assets.py` |
-| Play Console upload | **Not performed** — manual step in the owner's Play Console (no Play Developer API credentials exist on this machine; same process as AskDoc). Checklist: `docs/PLAY_STORE_RELEASE.md` |
-| Installation on device | **Not performed** — no device attached; installing on a physical device requires the owner's authorisation and was not attempted |
-| Launch / gameplay / touch / lifecycle / audio / FPS on device | **Not performed — blocker: no Android device or emulator is available in this environment** |
+| Debug APK export (`godot --headless --path . --export-debug "Android Debug" builds/JanjiKampung-debug.apk`, prebuilt template) | Success, exit 0, signed with the Godot debug keystore (versionCode 2 / 1.0.1). minSdk 24, targetSdk 36, debuggable (debug build) |
+| Android build template | `android_source.zip` from the 4.7.2 templates extracted into `android/build/` with `android/.build_version` = `4.7.2.stable` (required for Gradle builds / AAB). `android/build/build/` intermediates are disposable |
+| **Play release AAB** (`tools/export_play.sh 1.0.1 2` → Gradle build, upload key via `GODOT_ANDROID_KEYSTORE_RELEASE_*`) | **Success**, exit 0. `releases/janjikampung-v1.0.1-code2.aab`, 26 869 177 bytes, SHA-256 `ea27f01723e78af4d62a36c621be769f2be11fe72c6cdf493db291eff5d8fb41` |
+| AAB signature | `jarsigner -verify` → verified. Signer `CN=Janji Kampung, O=Bag O Goat, C=MY`; SHA-1 `6A:E6:A5:01:AF:C9:2F:C1:2A:6D:13:6C:5D:57:71:F3:1E:DA:18:A8`; SHA-256 `D3:C6:DD:CD:00:B1:76:2A:D0:22:71:63:D1:11:C3:5A:05:D0:F2:B7:E8:F9:18:C1:72:1B:39:B2:51:49:EE:40` |
+| AAB contents | Gradle App Bundle with `assetPackInstallTime` install-time asset pack: `assets/game/**` (51 entries), `assets.sparsepck`, native `libgodot_android.so` (arm64-v8a); no native debug symbols |
+| **Release APK (sideload)** (`"Android Release (APK sideload)"`, same upload key) | **Success**, exit 0. `releases/janjikampung-v1.0.1-code2.apk`, 78 224 792 bytes, SHA-256 `dda9161f2fb3e9a90cbe506fdc848772742c2959aa3baeb9afd83334ed5911e8`. `apksigner verify` → verified |
+| Release APK manifest (`aapt2 dump badging`) | package `com.bagogoat.janjikampung`, versionCode 2, versionName 1.0.1, label "Janji Kampung", minSdk 29, targetSdk 36, compileSdk 36, native-code `arm64-v8a`; **not debuggable**; no `uses-permission` entries |
+| Keystore / secrets hygiene | `~/.android-keys/janjikampung-upload.jks` + `janjikampung-keystore.properties` + `janjikampung-upload-certificate.pem` + `README-BACKUP.txt` live outside the project; encrypted backup `~/Documents/janjikampung-keystore-backup.zip`. `export_presets.cfg` keystore fields are blank; grep of the whole project for the keystore password → 0 matches |
+| Store listing assets | `store/listing/icon_512.png` (512×512 RGBA), `feature_graphic_1024x500.png` (1024×500 RGB), `screenshots/phone/` (8 × 1280×720 real captures), `text/ms-MY` + `text/en-US` incl. `release_notes_1.0.1.txt`; privacy policy `docs/privacy/index.html` at https://adibsuid.github.io/janjikampung/privacy/ |
+| Play Console upload (v1.0.1) | **Not performed** — manual step in the owner's Play Console (no Play Developer API credentials here). v1.0.0 (code 1) was uploaded by the owner to Closed testing; upload `releases/janjikampung-v1.0.1-code2.aab` as the new release to replace it |
+| Physical device | **Not performed** — no device attached; installing on a physical device requires the owner's authorisation |
 
-### Release facts (keep with the keystore backup)
+### Release facts — v1.0.1 (keep with the keystore backup)
 
 | Field | Value |
 | --- | --- |
 | Package | `com.bagogoat.janjikampung` |
-| Version | 1.0.0 (versionCode 1) |
-| AAB | `releases/janjikampung-v1.0.0-code1.aab` · 26 867 202 bytes · SHA-256 `7e9fd12b9ae1d4881ffb8e2f4e9c8829b3f03bf35d7704ac73c24fa91881ef5e` |
-| Release APK | `releases/janjikampung-v1.0.0-code1.apk` · 78 222 812 bytes · SHA-256 `73bd55dffc0e779022173360e5cd9737d47ecdbbfc95b3669ef70af94ffc1793` |
-| Debug APK | `builds/JanjiKampung-debug.apk` · 28 709 620 bytes · SHA-256 `505842cd08f260571bdad058939d0e45ad621db3e1199854ae7006cea0ddb6c4` |
+| Version | **1.0.1 (versionCode 2)** |
+| AAB | `releases/janjikampung-v1.0.1-code2.aab` · 26 869 177 bytes · SHA-256 `ea27f01723e78af4d62a36c621be769f2be11fe72c6cdf493db291eff5d8fb41` |
+| Release APK | `releases/janjikampung-v1.0.1-code2.apk` · 78 224 792 bytes · SHA-256 `dda9161f2fb3e9a90cbe506fdc848772742c2959aa3baeb9afd83334ed5911e8` |
+| Superseded | v1.0.0 (code 1): AAB `7e9fd12b…ef5e`, APK `73bd55df…1793` — launch crash on Android, do not promote |
+| Debug APK | `builds/JanjiKampung-debug.apk` · 28 713 716 bytes · SHA-256 `ef9b59f9e4d0263927b806bfe3a7a98b519ebbd36960ddc066d79ed9e5a85e40` (v1.0.1, versionCode 2) |
 | Upload key certificate | CN=Janji Kampung, O=Bag O Goat, C=MY · SHA-1 `6A:E6:A5:01:AF:C9:2F:C1:2A:6D:13:6C:5D:57:71:F3:1E:DA:18:A8` · SHA-256 `D3:C6:DD:CD:00:B1:76:2A:D0:22:71:63:D1:11:C3:5A:05:D0:F2:B7:E8:F9:18:C1:72:1B:39:B2:51:49:EE:40` |
-| Rebuild | `tools/export_play.sh 1.0.0 1` (reads `~/.android-keys/janjikampung-keystore.properties`) |
+| Rebuild | `tools/export_play.sh 1.0.1 2` (reads `~/.android-keys/janjikampung-keystore.properties`) |
 
-To complete the device checks, see README → Export (connect an authorised device, install the release APK or debug APK) and run the acceptance route: new game → all four first-trip outcomes, sleep and reload; then day-21 early sleep and day-22 free play; record device model, renderer and FPS in the table below.
+To complete the device checks, install `releases/janjikampung-v1.0.1-code2.apk` (or the Play build) on an authorised device and run the acceptance route: new game → all four first-trip outcomes, sleep and reload; then day-21 early sleep and day-22 free play; press Back / swipe from the screen edges during play to confirm the app never closes; record device model, renderer and FPS in the table below.
 
 | Device model | Renderer | Rain village centre FPS | Harvest FPS | Kenduri FPS | Notes |
 | --- | --- | ---: | ---: | ---: | --- |
-| _pending_ | | | | | |
+| Android 15 emulator (Pixel 6 AVD, arm64) | Vulkan (Mobile) | n/a — emulator cannot present Vulkan frames | n/a | n/a | v1.0.1 release APK: alive 60+ s, 0 crashes, Back/edge-swipe safe (v1.0.0: SIGSEGV in AudioTrack ~2 s) |
+| _physical device pending_ | | | | | |
 
 ## 5. Not covered by automated tests (honest gaps)
 

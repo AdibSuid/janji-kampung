@@ -38,6 +38,7 @@ func _run() -> void:
 	root.size = Vector2i(1280, 720)
 	await process_frame
 	await test_boot_and_new_game()
+	test_audio_stream_safety()
 	await test_walk_route_and_collision()
 	await test_listen_hold_and_dialogue_promise()
 	await test_sleep_reschedule_missed_repair()
@@ -53,6 +54,7 @@ func _run() -> void:
 	await test_pasar_and_settings_overwrite()
 	await test_multitouch_raw_events()
 	await test_recovery_shortcuts_and_dialogues()
+	await test_android_back_navigation()
 	print("Janji Kampung integration: ", total - errors, "/", total, " checks passed")
 	quit(0 if errors == 0 else 1)
 
@@ -1458,3 +1460,155 @@ func test_recovery_shortcuts_and_dialogues() -> void:
 	check("Timah at home in rain", Data.npc_slot("NPC_TIMAH", gs.day, 800), "home")
 	check("Rahim at bengkel in rain", Data.npc_slot("NPC_RAHIM", gs.day, 1020), "bengkel")
 	check("everyone away at 22:00", [Data.npc_slot("NPC_TIMAH", 3, 1320), Data.npc_slot("NPC_DIN", 3, 1320), Data.npc_slot("NPC_SURI", 3, 1320)], ["", "", ""])
+
+
+func _press_back() -> void:
+	main.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await frames(2)
+
+func test_android_back_navigation() -> void:
+	# Android back button/gesture must never close the app (v1.0.1 fix for the app closing randomly).
+	check("quit_on_go_back disabled in project settings", ProjectSettings.get_setting("application/config/quit_on_go_back", true), false)
+	await fresh("user://test_int_back")
+	ok("no debug focus override active", main.disable_focus_pause == true)
+	# free gameplay: deliberate Back opens the pause menu instead of quitting
+	await _press_back()
+	check("back in gameplay opens pause", main.active_modal, "pause")
+	check("menus in pause mode", main.menus.mode, "pause")
+	check("screen still playing after back", main.screen, "playing")
+	await _press_back()
+	check("back in pause resumes", main.active_modal, "")
+	check("menus closed after back", main.menus.is_open(), false)
+	# accidental edge-swipe guard: back right after a touch started at the screen edge is ignored
+	await tp(Vector3(26.0, 0.0, 103.6), 0.0)
+	main.hud.input_enabled = true
+	main.hud._on_press(7, Vector2(8.0, 400.0), false)
+	ok("edge touch recognised", main.hud.recent_edge_touch())
+	await _press_back()
+	check("edge-swipe back does not interrupt free play", main.active_modal, "")
+	main.hud._on_release(7)
+	check("release clears edge state", main.hud._touch_starts.has(7), false)
+	# deliberate back after the edge-touch window has passed pauses normally
+	main.hud.last_edge_touch_ms = -1000000
+	await _press_back()
+	check("deliberate back pauses", main.active_modal, "pause")
+	# pause -> settings -> back returns to pause; back again resumes
+	main._on_pause_action("settings")
+	await frames(2)
+	check("settings open from pause", main.menus.mode, "settings")
+	await _press_back()
+	check("back from settings returns to pause", main.menus.mode, "pause")
+	await _press_back()
+	check("back from pause resumes again", main.active_modal, "")
+	main._open_pause()
+	main._on_pause_action("guide")
+	await frames(2)
+	await _press_back()
+	check("back from guide returns to pause", main.menus.mode, "pause")
+	await _press_back()
+	check("resumed after guide back", main.active_modal, "")
+	# panels close with back
+	for pk in ["ledger", "bag", "map"]:
+		main._toggle_panel(pk)
+		check(pk + " panel open", main.active_modal, pk)
+		await _press_back()
+		check(pk + " panel closed by back", main.active_modal, "")
+		check(pk + " panel hidden", main.panels[pk].visible, false)
+	# shop & cargo panels close with back
+	main._open_shop("kedai", "buy")
+	await frames(2)
+	await _press_back()
+	check("shop closed by back", main.active_modal, "")
+	check("shop panel hidden", main.panels["shop"].visible, false)
+	main._open_cargo("bike", false)
+	await frames(2)
+	await _press_back()
+	check("cargo closed by back", main.active_modal, "")
+	check("cargo panel hidden", main.panels["cargo"].visible, false)
+	# dialogue is not skipped or broken by back, and back does not pause behind it
+	await tp(Vector3(-125.6, 0.0, -1.6), PI * 0.5)
+	await press("sleep")
+	ok("sleep dialogue open", dlg_visible())
+	await _press_back()
+	ok("back during dialogue leaves dialogue open", dlg_visible())
+	check("back during dialogue does not open pause", main.active_modal, "")
+	await dlg_to_choices()
+	await dlg_choose_text("Batal")
+	await frames(2)
+	ok("dialogue closed with Batal", not dlg_visible())
+	# activity overlay: back behaves like Batal (fishing cancelled before bite costs 10 min)
+	await tp(Vector3(26.0, 0.0, 103.6), 0.0)
+	main.hud.last_edge_touch_ms = -1000000
+	await press("fish:SPOT_PARIT")
+	ok("fishing overlay active", main.overlay.active)
+	main.overlay.fish_roll = {"empty": false, "bite": true, "wait": 3.0, "fish": "ITEM_PUYU"}
+	var m0: int = main.gs.minute
+	await _press_back()
+	ok("back closes fishing overlay", not main.overlay.active)
+	var dm: int = main.gs.minute - m0
+	ok("back-cancel before bite costs 10 min (+%d)" % dm, dm >= 10 and dm <= 11)
+	ok("hud restored after back-cancel", main.hud.root.visible and main.hud.input_enabled)
+	# title screen: back never quits; it steps back out of title overlays
+	main._show_title()
+	await frames(2)
+	await _press_back()
+	check("back on title keeps app on title", main.screen, "title")
+	check("back on title keeps title menu", main.menus.mode, "title")
+	main._on_title_action("settings")
+	await frames(1)
+	check("title settings open", main.menus.mode, "settings")
+	await _press_back()
+	check("back from title settings returns to title", main.menus.mode, "title")
+	main._on_title_action("guide")
+	await frames(1)
+	await _press_back()
+	check("back from title guide returns to title", main.menus.mode, "title")
+	# overwrite confirm is cancelled by back, save untouched
+	main._autosave()
+	main._on_title_action("new")
+	await frames(1)
+	check("overwrite confirm shown", main.menus.mode, "confirm")
+	await _press_back()
+	check("back cancels confirm", main.menus.mode, "title")
+	check("still on title", main.screen, "title")
+	ok("save still valid after cancelled confirm", bool(main.save.peek()["valid"]))
+	# edge-safe layout: action buttons and Batal sit clear of the right screen edge
+	main.start_new_game(4242)
+	await frames(3)
+	await tp(Vector3(26.0, 0.0, 103.6), 0.0)
+	main._refresh_actions()
+	await frames(2)
+	var rec: Dictionary = main.hud.action_rects.get("fish:SPOT_PARIT", {})
+	ok("action button present", not rec.is_empty())
+	if not rec.is_empty():
+		var right_gap: float = main.hud.screen_size.x - (rec["center"].x + rec["radius"])
+		ok("action button clear of screen edge (gap=%.0f px)" % right_gap, right_gap >= 44.0)
+	main._on_action_pressed("fish:SPOT_PARIT")
+	await frames(2)
+	var batal_gap: float = main.hud.screen_size.x - main.overlay.batal_rect.end.x
+	ok("Batal button clear of screen edge (gap=%.0f px)" % batal_gap, batal_gap >= 36.0)
+	await _press_back()
+	await frames(2)
+
+
+func test_audio_stream_safety() -> void:
+	# Regression guard for the Android launch crash fixed in v1.0.1: Godot 4.7.2's Android mixer
+	# (AudioStreamPlaybackWAV::_mix_internal) reads past the buffer and SIGSEGVs when a looping
+	# AudioStreamWAV has loop_end at (or beyond) the sample count. Every loop must end strictly inside its data.
+	for nm in ["ambience", "rain", "motor"]:
+		var w: AudioStreamWAV = main.audio.streams[nm]
+		var frames: int = w.data.size() / 2
+		check(nm + " is 16-bit PCM", w.format, AudioStreamWAV.FORMAT_16_BITS)
+		check(nm + " loops forward", w.loop_mode, AudioStreamWAV.LOOP_FORWARD)
+		check(nm + " loop_begin", w.loop_begin, 0)
+		ok(nm + " has sample data", frames > 1000)
+		ok(nm + " loop_end strictly inside buffer (loop_end=%d frames=%d)" % [w.loop_end, frames], w.loop_end > 0 and w.loop_end < frames)
+	for nm2 in ["drip", "bird", "tap", "coin", "success", "fail", "splash", "reel", "chop", "pluck", "kenduri"]:
+		var w2: AudioStreamWAV = main.audio.streams[nm2]
+		ok(nm2 + " one-shot does not loop", w2.loop_mode == AudioStreamWAV.LOOP_DISABLED and w2.data.size() > 200)
+	# Back handling config that stops Android's back gesture from closing the app.
+	check("quit_on_go_back disabled", ProjectSettings.get_setting("application/config/quit_on_go_back", true), false)
+	# All three looping players are running at the title screen without error.
+	check("ambience player playing", main.audio.amb_player.playing, true)
+	check("rain player playing", main.audio.rain_player.playing, true)
+	check("motor player playing", main.audio.motor_player.playing, true)

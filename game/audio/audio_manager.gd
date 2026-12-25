@@ -120,7 +120,12 @@ func _wav(samples: PackedFloat32Array, loop: bool = false) -> AudioStreamWAV:
 	if loop:
 		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		w.loop_begin = 0
-		w.loop_end = n
+		# IMPORTANT (Android crash fix, v1.0.1): the loop end must stay strictly inside the sample
+		# data. Godot 4.7.2's Android mixer (AudioStreamPlaybackWAV::_mix_internal, AudioTrack
+		# thread) reads past the buffer when loop_end reaches the sample count and the app dies
+		# with SIGSEGV a couple of seconds after launch (godotengine/godot#126555).
+		# Looping n - 1 samples is seamless (one skipped sample at 22 kHz) and safe.
+		w.loop_end = maxi(n - 1, 1)
 	return w
 
 func _buf(seconds: float) -> PackedFloat32Array:

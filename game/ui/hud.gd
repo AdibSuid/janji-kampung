@@ -50,6 +50,8 @@ var hold_active_id: String = ""
 var hold_elapsed: float = 0.0
 var hold_needed: float = 0.0
 var hold_cancelled: bool = false
+var _touch_starts: Dictionary = {}      # touch id -> start position
+var last_edge_touch_ms: int = -1000000
 
 var keyboard_vec: Vector2 = Vector2.ZERO
 var direction_target: Variant = null   # Vector3 or null
@@ -267,7 +269,7 @@ func _recalc_action_rects() -> void:
 	var n := actions.size()
 	for i in n:
 		var a: Dictionary = actions[i]
-		var cx := vs.x - safe.z - 26 - r
+		var cx := vs.x - safe.z - 52 - r
 		var cy := vs.y - safe.w - 112 - i * (2.0 * r + 38.0) - r
 		action_rects[a["id"]] = {"center": Vector2(cx, cy), "radius": r, "data": a}
 
@@ -287,8 +289,8 @@ func _default_joy_center() -> Vector2:
 	var vs := screen_size
 	var r := 112.0
 	if swap_controls:
-		return Vector2(vs.x - safe.z - r - 26, vs.y - safe.w - r - 26)
-	return Vector2(safe.x + r + 26, vs.y - safe.w - r - 26)
+		return Vector2(vs.x - safe.z - r - 40, vs.y - safe.w - r - 30)
+	return Vector2(safe.x + r + 40, vs.y - safe.w - r - 30)
 
 func get_move_vector() -> Vector2:
 	if not input_enabled:
@@ -300,6 +302,15 @@ func get_move_vector() -> Vector2:
 func is_touch_active() -> bool:
 	return joy_id != -1 or cam_id != -1 or not press_action.is_empty()
 
+## True when a finger touched down within the screen-edge band (Android's system back-gesture
+## zone) very recently. Used to tell an accidental edge swipe apart from a deliberate Back press.
+func recent_edge_touch(window_ms: int = 550) -> bool:
+	return Time.get_ticks_msec() - last_edge_touch_ms <= window_ms
+
+func _is_edge_band(pos: Vector2) -> bool:
+	var band := 56.0
+	return pos.x <= safe.x + band or pos.x >= screen_size.x - safe.z - band
+
 func release_all() -> void:
 	for tid in press_action.keys():
 		var aid: String = press_action[tid]
@@ -308,6 +319,7 @@ func release_all() -> void:
 			hold_elapsed = 0.0
 		action_up.emit(aid, false)
 	press_action.clear()
+	_touch_starts.clear()
 	joy_id = -1
 	joy_vec = Vector2.ZERO
 	cam_id = -1
@@ -355,6 +367,9 @@ func _input(event: InputEvent) -> void:
 func _on_press(id: int, pos: Vector2, force_camera: bool) -> void:
 	if id == joy_id or id == cam_id or press_action.has(id):
 		return
+	_touch_starts[id] = pos
+	if _is_edge_band(pos):
+		last_edge_touch_ms = Time.get_ticks_msec()
 	if not force_camera:
 		# action buttons first
 		for aid in action_rects.keys():
@@ -408,6 +423,7 @@ func _on_drag(id: int, pos: Vector2, rel: Vector2) -> void:
 				hold_cancelled = true
 
 func _on_release(id: int) -> void:
+	_touch_starts.erase(id)
 	if id == joy_id:
 		joy_id = -1
 		joy_vec = Vector2.ZERO
